@@ -1,0 +1,12 @@
+{
+  "appId": "vn.hempho.moba3v3",
+  "appName": "Liên Quân Hẻm Phố 3vs3",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "ios": {
+    "contentInset": "always",
+    "backgroundColor": "#07101c"
+  }
+}
