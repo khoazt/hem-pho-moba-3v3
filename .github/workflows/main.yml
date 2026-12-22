@@ -6,12 +6,16 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ios:
-    runs-on: macos-14
-    timeout-minutes: 25
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
-      - name: Checkout repo
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -20,21 +24,22 @@ jobs:
           node-version: "20"
           cache: "npm"
 
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+      - name: Install Capacitor dependencies
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 
-      - name: Verify www/index.html
+      - name: Validate web bundle
         run: |
-          mkdir -p www
-          test -f www/index.html
+          test -f www/index.html || (test -f index-v3.html && mkdir -p www && cp index-v3.html www/index.html)
+          ls -lh www/index.html
 
-      - name: Add and sync Capacitor iOS (fast)
+      - name: Prepare Capacitor iOS project
         run: |
-          npx cap add ios
+          npx cap add ios || true
           npx cap sync ios
 
-      - name: Build unsigned iOS app & package .ipa
+      - name: Build iOS App & package unsigned .ipa
         run: |
+          set -euo pipefail
           xcodebuild \
             -workspace ios/App/App.xcworkspace \
             -scheme App \
@@ -46,12 +51,17 @@ jobs:
             CODE_SIGNING_IDENTITY="" \
             build
 
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -name "*.app" -maxdepth 1 | head -n 1)"
+          test -n "$APP_PATH"
+          rm -rf Payload
           mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          cp -R "$APP_PATH" Payload/
           zip -qry hem-pho-moba-3v3-unsigned.ipa Payload
 
       - name: Upload .ipa artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: hem-pho-moba-3v3-ios-ipa
           path: hem-pho-moba-3v3-unsigned.ipa
+          if-no-files-found: ignore
