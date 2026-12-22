@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Liên Quân Hẻm Phố 3vs3 — 45 Tướng (v3)</title>
+<style>
+  :root {
+    --gold: #f5c84c;
+    --panel: rgba(10, 18, 32, 0.88);
+    --line: rgba(245, 200, 76, 0.35);
+    --text: #f3f6fb;
+    --muted: #9eb0c9;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #07101c; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    touch-action: none;
+  }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; touch-action: none; }
+
+  #top-bar {
+    position: fixed; top: max(8px, env(safe-area-inset-top)); left: 12px; right: 12px;
+    z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none;
+  }
+  .pill {
+    pointer-events: auto; display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line);
+    font-size: 12px; font-weight: 700; color: var(--text); box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  }
+  .pill.gold { border-color: var(--gold); color: var(--gold); }
+  .pill.btn { cursor: pointer; }
+  .pill.btn:active { transform: scale(0.95); }
+
+  #lobby {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+    background: radial-gradient(circle at 50% 35%, #17355c 0%, #0a1424 65%, #050912 100%);
+    padding: calc(max(12px, env(safe-area-inset-top)) + 42px) 14px 14px; gap: 10px;
+  }
+  #lobby.hidden { display: none; }
+  .lobby-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 235px 1fr 195px; gap: 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; min-height: 0; }
+  .role-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .role-tab { padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer; }
+  .role-tab.active { background: rgba(245,200,76,0.2); border-color: var(--gold); color: var(--gold); }
+  .hero-grid { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding-right: 2px; }
+  .hero-card { display: flex; align-items: center; gap: 7px; padding: 6px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); cursor: pointer; text-align: left; }
+  .hero-card.selected { border-color: var(--gold); background: rgba(245,200,76,0.16); }
+  .hero-dot { width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0; display: grid; place-items: center; font-weight: 900; font-size: 11px; color: #07101c; }
+  .hero-name { font-size: 11px; font-weight: 700; line-height: 1.15; }
+  .hero-role { font-size: 10px; color: var(--muted); }
+
+  .showcase { justify-content: space-between; align-items: center; text-align: center; background: linear-gradient(180deg, rgba(28,62,102,0.55), rgba(9,16,28,0.94)); }
+  #preview-canvas { width: 100%; height: 150px; border-radius: 12px; background: radial-gradient(circle at 50% 65%, rgba(56,189,248,0.22), rgba(7,16,28,0.75) 75%); border: 1px solid rgba(255,255,255,0.1); cursor: pointer; }
+  .showcase-badge { font-size: 11px; color: var(--gold); letter-spacing: 0.6px; text-transform: uppercase; font-weight: 800; }
+  .showcase-title { font-size: 20px; font-weight: 900; margin: 2px 0; }
+  .showcase-weapon { font-size: 11px; color: var(--muted); }
+  .skill-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
+  .skill-box { background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 7px 8px; text-align: left; }
+  .skill-tag { font-size: 10px; color: var(--gold); font-weight: 800; }
+  .skill-name { font-size: 11px; font-weight: 700; margin-top: 2px; }
+
+  .team-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: auto; }
+  .team-slot { padding: 7px 8px; border-radius: 9px; font-size: 11px; font-weight: 700; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35); }
+  .team-slot.enemy { background: rgba(248,113,113,0.12); border-color: rgba(248,113,113,0.35); }
+  .cta-btn { width: 100%; padding: 11px; border-radius: 12px; border: none; background: linear-gradient(180deg, #ffe07d, #d89b1e); color: #191103; font-weight: 900; font-size: 13px; cursor: pointer; box-shadow: 0 6px 20px rgba(245,200,76,0.35); }
+
+  #hud { position: fixed; inset: 0; z-index: 25; pointer-events: none; display: none; }
+  #hud.active { display: block; }
+  #joy-zone { position: fixed; left: 0; top: 0; width: 46%; height: 100%; pointer-events: auto; touch-action: none; }
+  #joy-base { position: fixed; width: 118px; height: 118px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.28); background: rgba(15,28,48,0.35); transform: translate3d(-9999px, -9999px, 0); pointer-events: none; }
+  #joy-knob { position: fixed; width: 52px; height: 52px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #38bdf8 65%, #0369a1); transform: translate3d(-9999px, -9999px, 0); pointer-events: none; }
+
+  .hud-btn { position: fixed; pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(255,255,255,0.32); background: rgba(14, 24, 42, 0.84); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
+  .hud-btn:active { transform: scale(0.92); }
+  .hud-btn .sub { font-size: 9px; line-height: 1; opacity: 0.92; max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .hud-btn[data-key="atk"]    { right: 22px;  bottom: 24px;  width: 82px; height: 82px; background: radial-gradient(circle at 35% 30%, #60a5fa, #1d4ed8); border-color: #93c5fd; font-size: 13px; }
+  .hud-btn[data-key="minion"] { right: 112px; bottom: 18px;  width: 36px; height: 36px; font-size: 10px; }
+  .hud-btn[data-key="tower"]  { right: 26px;  bottom: 114px; width: 36px; height: 36px; font-size: 10px; }
+  .hud-btn[data-key="s1"]     { right: 156px; bottom: 28px;  width: 54px; height: 54px; font-size: 11px; border-color: #38bdf8; }
+  .hud-btn[data-key="s2"]     { right: 132px; bottom: 112px; width: 54px; height: 54px; font-size: 11px; border-color: #c084fc; }
+  .hud-btn[data-key="s3"]     { right: 48px;  bottom: 158px; width: 62px; height: 62px; font-size: 11px; border-color: var(--gold); background: radial-gradient(circle at 35% 30%, #f59e0b, #b91c1c); }
+  .hud-btn[data-key="recall"] { right: 316px; bottom: 22px; width: 42px; height: 42px; font-size: 10px; }
+  .hud-btn[data-key="heal"]   { right: 264px; bottom: 22px; width: 42px; height: 42px; font-size: 10px; border-color: #4ade80; }
+  .hud-btn[data-key="flash"]  { right: 212px; bottom: 22px; width: 42px; height: 42px; font-size: 10px; border-color: #facc15; }
+
+  #kill-banner {
+    position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 45; pointer-events: none;
+    padding: 8px 18px; border-radius: 999px; background: linear-gradient(90deg, rgba(15,23,42,0.92), rgba(185,28,28,0.92), rgba(15,23,42,0.92));
+    border: 1.5px solid var(--gold); color: #fff; font-weight: 900; font-size: 13px; opacity: 0; transition: opacity 0.2s ease;
+  }
+  #kill-banner.show { opacity: 1; }
+
+  #end-modal { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(4, 9, 18, 0.78); }
+  #end-modal.show { display: flex; }
+  .end-card { width: min(420px, 90vw); background: var(--panel); border: 1.5px solid var(--gold); border-radius: 18px; padding: 20px; text-align: center; }
+  .end-title { font-size: 28px; font-weight: 900; color: var(--gold); margin-bottom: 6px; }
+  .end-sub { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<div id="top-bar">
+  <div style="display:flex; gap:6px; align-items:center;">
+    <div class="pill gold" id="hero-count-pill">45 TƯỚNG</div>
+    <div class="pill" id="match-status">SẢNH CHỌN TƯỚNG</div>
+  </div>
+  <div style="display:flex; gap:6px; align-items:center;">
+    <div class="pill btn" id="btn-voice">🔊 Thoại: Bật</div>
+    <div class="pill btn" id="btn-random">🎲 Ngẫu nhiên</div>
+    <div class="pill btn" id="btn-exit" style="display:none;">Thoát</div>
+  </div>
+</div>
+
+<div id="kill-banner">FIRST BLOOD!</div>
+
+<div id="lobby">
+  <div class="lobby-main">
+    <div class="panel">
+      <div class="role-tabs" id="role-tabs"></div>
+      <div class="hero-grid" id="hero-grid"></div>
+    </div>
+    <div class="panel showcase">
+      <div>
+        <div class="showcase-badge" id="show-role">ĐẤU SĨ</div>
+        <div class="showcase-title" id="show-name">Anh Ba Boy Phố</div>
+        <div class="showcase-weapon" id="show-weapon">Phóng lợn &amp; chai bia</div>
+      </div>
+      <canvas id="preview-canvas" width="420" height="170"></canvas>
+      <div style="font-size:11px; color:var(--muted);" id="show-stats"></div>
+      <div class="skill-strip" id="show-skills"></div>
+    </div>
+    <div class="panel">
+      <div style="font-size:11px; font-weight:800; color:var(--gold); margin-bottom:6px;">ĐỘI HÌNH 3VS3</div>
+      <div class="team-list" id="team-list"></div>
+      <button class="cta-btn" id="btn-start">KHÓA TƯỚNG &amp; VÀO TRẬN</button>
+    </div>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="joy-zone"></div>
+  <div id="joy-base"></div>
+  <div id="joy-knob"></div>
+  <div class="hud-btn" data-key="recall">🌀<span class="sub">Biến</span></div>
+  <div class="hud-btn" data-key="heal">💚<span class="sub">Hồi</span></div>
+  <div class="hud-btn" data-key="flash">⚡<span class="sub">Tốc</span></div>
+  <div class="hud-btn" data-key="minion">⚔️<span class="sub">Lính</span></div>
+  <div class="hud-btn" data-key="tower">🗼<span class="sub">Trụ</span></div>
+  <div class="hud-btn" data-key="s1">S1<span class="sub" id="lbl-s1">Chiêu 1</span></div>
+  <div class="hud-btn" data-key="s2">S2<span class="sub" id="lbl-s2">Chiêu 2</span></div>
+  <div class="hud-btn" data-key="s3">ULTI<span class="sub" id="lbl-s3">Chiêu 3</span></div>
+  <div class="hud-btn" data-key="atk">✊<span class="sub">ĐÁNH</span></div>
+</div>
+
+<div id="end-modal">
+  <div class="end-card">
+    <div class="end-title" id="end-title">CHIẾN THẮNG!</div>
+    <div class="end-sub" id="end-sub"></div>
+    <button class="cta-btn" id="btn-replay">VỀ SẢNH CHỌN TƯỚNG</button>
+  </div>
+</div>
+
+<script>
+const BASE_15_HEROES = [
+  { id: "anh_ba_boy_pho", name: "Anh Ba Boy Phố", role: "Đấu sĩ", color: "#38bdf8", weapon: "Phóng lợn & chai bia", rig: "cloak_blade", baseSkillSet: "dash_slash", skills: ["Ném Chai Bia", "Tam Liên Phóng Lợn", "Độc Bá Hẻm Phố"], quote: "Nhặt chai bia, múa phóng lợn, đường này của anh!" },
+  { id: "thuy_than_ao_lang", name: "Thủy Thần Ao Làng", role: "Đấu sĩ", color: "#06b6d4", weapon: "Đinh ba 4 ấn", rig: "cloak_blade", baseSkillSet: "aoe_slam", skills: ["Đinh Ba Xuyên Sóng", "Lướt Sóng Ao Làng", "Quăng Đinh Ba"], quote: "Bốn ấn phong ấn, nhận lấy đinh ba ao làng!" },
+  { id: "khi_dot_bai_chuoi", name: "Khỉ Đột Bãi Chuối", role: "Sát thủ", color: "#f59e0b", weapon: "Gậy tre tầm vông", rig: "heavy_hammer", baseSkillSet: "blink_burst", skills: ["Ẩn Thân Bụi Chuối", "Cân Đẩu Vân", "Đập Gậy Địa Chấn"], quote: "Coi chừng gậy tre bãi chuối đập nát đầu!" },
+  { id: "ho_ly_quan_net", name: "Hồ Ly Quán Net", role: "Pháp sư", color: "#ec4899", weapon: "Bàn phím RGB & 9 đuôi", rig: "orb_mage", baseSkillSet: "poke_beam", skills: ["Sóng Wi-Fi", "Cầu Ping Cao", "Hóa Cáo Vồ Mồi"], quote: "Ping đỏ rực rồi, chuẩn bị lên bảng đếm số!" },
+  { id: "dai_hiep_cay_lau", name: "Đại Hiệp Cây Lau", role: "Đấu sĩ", color: "#60a5fa", weapon: "Cây lau nhà inox", rig: "cloak_blade", baseSkillSet: "dash_slash", skills: ["Long Huyết Hẻm", "Quét Sạch Sàn", "Bổ Cây Lau Chuẩn"], quote: "Sàn nhà sạch bóng, kẻ địch nằm ngang!" },
+  { id: "to_lai_cong_nong", name: "Tổ Lái Công Nông", role: "Đỡ đòn", color: "#eab308", weapon: "Mỏ lết & xe công nông", rig: "heavy_hammer", baseSkillSet: "hook_pull", skills: ["Bổ Mỏ Lết", "Giáp Thép", "Lái Công Nông Càn"], quote: "Bíp bíp! Công nông vào cua không phanh!" },
+  { id: "ba_trum_lo_than", name: "Bà Trùm Lò Than", role: "Pháp sư", color: "#f97316", weapon: "Quạt mo & bếp than", rig: "orb_mage", baseSkillSet: "laser_chan", skills: ["5 Viên Than", "Khói Lò Than", "Tia Lửa Khò"], quote: "Quạt thêm một hơi, lửa than thiêu rụi tất cả!" },
+  { id: "anh_ba_tra_da", name: "Anh Ba Trà Đá", role: "Trợ thủ", color: "#84cc16", weapon: "Ca đá lạnh", rig: "orb_mage", baseSkillSet: "aoe_slam", skills: ["Tạt Đá Lạnh", "Ly Trà Hồi Phục", "Bão Đá Viên"], quote: "Hạ hỏa đi nào, ly trà đá miễn phí đây!" },
+  { id: "ba_bay_sieu_toc", name: "Bà Bảy Siêu Tốc", role: "Sát thủ", color: "#f43f5e", weapon: "Dép lào phản lực", rig: "assassin_cloak", baseSkillSet: "blink_burst", skills: ["Ném Dép Dội", "Bứt Tốc Chợ", "Cơn Lốc Dép Lào"], quote: "Đứng lại đó! Dép lào bay tới tận đầu ngõ!" },
+  { id: "giao_su_bun_dau", name: "Giáo Sư Bún Đậu", role: "Pháp sư", color: "#a855f7", weapon: "Chén mắm tôm", rig: "mage_cloak", baseSkillSet: "poke_beam", skills: ["Phóng Mắm Tôm", "Vũng Đậm Đà", "Hương Thơm Hủy Diệt"], quote: "Một chén mắm tôm đánh gục mọi ý chí!" },
+  { id: "chu_tu_xe_om", name: "Chú Tư Xe Ôm", role: "Đấu sĩ", color: "#22c55e", weapon: "Cần số & nón xanh", rig: "cloak_blade", baseSkillSet: "dash_slash", skills: ["Bốc Đầu", "Nẹt Pô", "Kẹt Xe Liên Hoàn"], quote: "Lên xe đi cháu, chú bốc đầu đưa tới nhà chính!" },
+  { id: "co_nam_hu_tieu", name: "Cô Năm Hủ Tiếu", role: "Xạ thủ", color: "#fb923c", weapon: "Vá múc nước lèo", rig: "ranged_rig", baseSkillSet: "poke_beam", skills: ["Tạt Nước Lèo", "Sợi Dai Trói", "Nồi Nước Dùng"], quote: "Nước lèo đang sôi, ai đứng gần là phỏng!" },
+  { id: "be_ti_tre_trau", name: "Bé Tí Trẻ Trâu", role: "Sát thủ", color: "#ef4444", weapon: "Cành cây khô", rig: "shadow_twin", baseSkillSet: "shadow_combo", skills: ["Quật Cành", "Né Bụi", "Đoàn Kết Hẻm"], quote: "Anh em hẻm phố đâu, xông lên!" },
+  { id: "dai_ca_xich_lo", name: "Đại Ca Xích Lô", role: "Đỡ đòn", color: "#64748b", weapon: "Càng xích lô", rig: "heavy_hammer", baseSkillSet: "hook_pull", skills: ["Khóa Bánh", "Kéo Càng", "Xe Tải Chắn Đường"], quote: "Tuyến này do ta gánh, đừng hòng vượt qua!" },
+  { id: "thay_boi_xem_voi", name: "Thầy Bói Xem Voi", role: "Trợ thủ", color: "#c084fc", weapon: "Quẻ thẻ tre", rig: "mage_cloak", baseSkillSet: "laser_chan", skills: ["Gieo Quẻ", "Vòng Phong Thủy", "Phán Vận Xui"], quote: "Quẻ hôm nay báo: các ngươi sắp toang!" }
+];
+const EXTRA_30_HEROES = [
+  {
+    "id": "lang_khach_xe_tho",
+    "name": "Lãng Khách Xe Thồ",
+    "role": "Đấu sĩ",
+    "color": "#4ade80",
+    "weapon": "Kiếm tre vát gió",
+    "rig": "cloak_blade",
+    "baseSkillSet": "dash_slash",
+    "skills": [
+      "Lướt Khe Hẻm",
+      "Vách Gió Chắn Đạn",
+      "Cuồng Phong Hất Tung"
+    ]
+  },
+  {
+    "id": "tho_ren_bua_ta",
+    "name": "Thợ Rèn Búa Tạ",
+    "role": "Đỡ đòn",
+    "color": "#fb923c",
+    "weapon": "Búa tạ lò rèn",
+    "rig": "heavy_hammer",
+    "baseSkillSet": "aoe_slam",
+    "skills": [
+      "Đập Đất Dội Sóng",
+      "Húc Đầu Thép",
+      "Dê Lửa Càn Quét"
+    ]
+  },
+  {
+    "id": "do_te_hem_sau",
+    "name": "Đồ Tể Hẻm Sau",
+    "role": "Đỡ đòn",
+    "color": "#84cc16",
+    "weapon": "Móc xích sắt",
+    "rig": "hook_tank",
+    "baseSkillSet": "hook_pull",
+    "skills": [
+      "Phóng Móc Thịt",
+      "Khói Độc Ngõ Tối",
+      "Xơi Tái Khóa Chặt"
+    ]
+  },
+  {
+    "id": "ke_san_dem_ngo_toi",
+    "name": "Kẻ Săn Đêm Ngõ Tối",
+    "role": "Sát thủ",
+    "color": "#a855f7",
+    "weapon": "Đao hư không",
+    "rig": "assassin_cloak",
+    "baseSkillSet": "blink_burst",
+    "skills": [
+      "Cầu Hư Không",
+      "Quét Hút Năng Lượng",
+      "Dịch Chuyển Dồn Sát Thương"
+    ]
+  },
+  {
+    "id": "bong_ma_cau_vuot",
+    "name": "Bóng Ma Cầu Vượt",
+    "role": "Sát thủ",
+    "color": "#ef4444",
+    "weapon": "Phi tiêu đôi",
+    "rig": "shadow_twin",
+    "baseSkillSet": "shadow_combo",
+    "skills": [
+      "Phi Tiêu Phân Thân",
+      "Đổi Bóng Áp Sát",
+      "Ấn Tử Thần"
+    ]
+  },
+  {
+    "id": "chua_te_luoi_hai",
+    "name": "Chúa Tể Lưỡi Hái",
+    "role": "Sát thủ",
+    "color": "#dc2626",
+    "weapon": "Lưỡi hái cong",
+    "rig": "scythe_rig",
+    "baseSkillSet": "dash_slash",
+    "skills": [
+      "Chém Xuyên Tường",
+      "Trảm Hắc Ám",
+      "Nhập Hồn Đoạt Mạng"
+    ]
+  },
+  {
+    "id": "vo_su_bao_cat",
+    "name": "Võ Sư Bao Cát",
+    "role": "Đấu sĩ",
+    "color": "#eab308",
+    "weapon": "Song cước",
+    "rig": "martial_rig",
+    "baseSkillSet": "blink_burst",
+    "skills": [
+      "Sóng Âm Truy Kích",
+      "Hộ Thể Đồng Đội",
+      "Cước Dội Hẻm Phố"
+    ]
+  },
+  {
+    "id": "than_bai_no_xau",
+    "name": "Thần Bài Nợ Xấu",
+    "role": "Pháp sư",
+    "color": "#38bdf8",
+    "weapon": "Bộ bài sắt",
+    "rig": "mage_cloak",
+    "baseSkillSet": "poke_beam",
+    "skills": [
+      "Tam Bài Phi Tiêu",
+      "Rút Bài Định Mệnh",
+      "Dịch Chuyển Toàn Tuyến"
+    ]
+  },
+  {
+    "id": "cuop_bien_mang_xoi",
+    "name": "Cướp Biển Máng Xối",
+    "role": "Đấu sĩ",
+    "color": "#f97316",
+    "weapon": "Súng kíp & đao",
+    "rig": "pirate_rig",
+    "baseSkillSet": "aoe_slam",
+    "skills": [
+      "Đạn Đảo Phố",
+      "Ăn Cam Giải Khóa",
+      "Mưa Pháo Hẻm"
+    ]
+  },
+  {
+    "id": "sat_thu_day_rut",
+    "name": "Sát Thủ Dây Rút",
+    "role": "Đấu sĩ",
+    "color": "#22d3ee",
+    "weapon": "Cước điện từ",
+    "rig": "assassin_cloak",
+    "baseSkillSet": "dash_slash",
+    "skills": [
+      "Đá Cường Hóa",
+      "Móc Kéo Tường",
+      "Lồng Điện Tử Chiến"
+    ]
+  },
+  {
+    "id": "phu_thuy_quat_mo",
+    "name": "Phù Thủy Quạt Mo",
+    "role": "Pháp sư",
+    "color": "#2dd4bf",
+    "weapon": "Quả cầu quạt mo",
+    "rig": "orb_mage",
+    "baseSkillSet": "poke_beam",
+    "skills": [
+      "Điều Cầu Tốc Hành",
+      "Khiên Sóng Âm",
+      "Xoáy Hút Giao Tranh"
+    ]
+  },
+  {
+    "id": "ba_dong_den_dau",
+    "name": "Bà Đồng Đèn Dầu",
+    "role": "Pháp sư",
+    "color": "#c084fc",
+    "weapon": "Đèn dầu âm dương",
+    "rig": "mage_cloak",
+    "baseSkillSet": "poke_beam",
+    "skills": [
+      "Trói Hồn Tầm Xa",
+      "Vũng Hắc Ám",
+      "Xiềng Xích Phán Xét"
+    ]
+  },
+  {
+    "id": "giao_su_sam_set",
+    "name": "Giáo Sư Sấm Sét",
+    "role": "Pháp sư",
+    "color": "#60a5fa",
+    "weapon": "Cuộn lôi điện",
+    "rig": "orb_mage",
+    "baseSkillSet": "laser_chan",
+    "skills": [
+      "Cầu Sét Dội",
+      "Phong Ấn Mặt Đất",
+      "Cổng Dịch Chuyển Tập Thể"
+    ]
+  },
+  {
+    "id": "nghe_nhan_bong_bong",
+    "name": "Nghệ Nhân Bong Bóng",
+    "role": "Pháp sư",
+    "color": "#f472b6",
+    "weapon": "Ống thổi bong bóng",
+    "rig": "mage_cloak",
+    "baseSkillSet": "poke_beam",
+    "skills": [
+      "Bong Bóng Ru Ngủ",
+      "Nhặt Phép Hẻm",
+      "Cầu Xuyên Cổng"
+    ]
+  },
+  {
+    "id": "chua_te_bao_cat",
+    "name": "Chúa Tể Bão Cát",
+    "role": "Pháp sư",
+    "color": "#facc15",
+    "weapon": "Quyền trượng cát",
+    "rig": "mage_cloak",
+    "baseSkillSet": "laser_chan",
+    "skills": [
+      "Lính Cát Chọc",
+      "Lướt Cát Xuyên",
+      "Tường Lính Phân Tuyến"
+    ]
+  },
+  {
+    "id": "nu_hoang_guong_soi",
+    "name": "Nữ Hoàng Gương Soi",
+    "role": "Sát thủ",
+    "color": "#e879f9",
+    "weapon": "Gương thần",
+    "rig": "assassin_cloak",
+    "baseSkillSet": "blink_burst",
+    "skills": [
+      "Ấn Chú Nổ Dây",
+      "Ảo Ảnh Lừa Chiêu",
+      "Mô Phỏng Tuyệt Kỹ"
+    ]
+  },
+  {
+    "id": "bac_hoc_den_pin",
+    "name": "Bác Học Đèn Pin",
+    "role": "Pháp sư",
+    "color": "#fde047",
+    "weapon": "Đèn pin siêu sáng",
+    "rig": "orb_mage",
+    "baseSkillSet": "laser_chan",
+    "skills": [
+      "Tia Trói Đôi",
+      "Khiên Cầu Vồng",
+      "Cột Sáng Quét Đường"
+    ]
+  },
+  {
+    "id": "thay_cung_coc_nhai",
+    "name": "Thầy Cúng Cóc Nhái",
+    "role": "Pháp sư",
+    "color": "#818cf8",
+    "weapon": "Chuông cóc đồng",
+    "rig": "mage_cloak",
+    "baseSkillSet": "aoe_slam",
+    "skills": [
+      "Sóng Kinh Hãi",
+      "Nổ Vòng Quanh Thân",
+      "Lao Kết Liễu"
+    ]
+  },
+  {
+    "id": "nhac_truong_loa_phuong",
+    "name": "Nhạc Trưởng Loa Phường",
+    "role": "Trợ thủ",
+    "color": "#34d399",
+    "weapon": "Loa phát thanh",
+    "rig": "orb_mage",
+    "baseSkillSet": "aoe_slam",
+    "skills": [
+      "Hợp Âm Tăng Tốc",
+      "Giai Điệu Hồi Phục",
+      "Bản Nhạc Choáng Toàn"
+    ]
+  },
+  {
+    "id": "quai_kiet_nam_cham",
+    "name": "Quái Kiệt Nam Châm",
+    "role": "Đỡ đòn",
+    "color": "#94a3b8",
+    "weapon": "Nam châm vĩnh cửu",
+    "rig": "heavy_hammer",
+    "baseSkillSet": "hook_pull",
+    "skills": [
+      "Hút Giáp Địch",
+      "Đổi Dạng Xung Kích",
+      "Từ Trường Gom Đội"
+    ]
+  },
+  {
+    "id": "xa_thu_ong_nhom",
+    "name": "Xạ Thủ Ống Nhòm",
+    "role": "Xạ thủ",
+    "color": "#fbbf24",
+    "weapon": "Súng trường ngắm",
+    "rig": "ranged_rig",
+    "baseSkillSet": "poke_beam",
+    "skills": [
+      "Bẫy Kẹp Hẻm",
+      "Đạn Xuyên Lính",
+      "Khóa Mục Tiêu Tỉa"
+    ]
+  },
+  {
+    "id": "tay_sung_no_mau",
+    "name": "Tay Súng Nợ Máu",
+    "role": "Xạ thủ",
+    "color": "#f87171",
+    "weapon": "Song súng lục",
+    "rig": "ranged_rig",
+    "baseSkillSet": "dash_slash",
+    "skills": [
+      "Tia Xuyên Mục Tiêu",
+      "Lướt Bồi Đạn",
+      "Xả Đạn Liên Thanh"
+    ]
+  },
+  {
+    "id": "tho_san_luoi_dien",
+    "name": "Thợ Săn Lưới Điện",
+    "role": "Xạ thủ",
+    "color": "#38bdf8",
+    "weapon": "Pháo rốc-két",
+    "rig": "ranged_rig",
+    "baseSkillSet": "laser_chan",
+    "skills": [
+      "Đổi Súng Máy/Pháo",
+      "Lựu Đạn Trói Chân",
+      "Rốc-Két Kết Liễu"
+    ]
+  },
+  {
+    "id": "ky_si_rong_con",
+    "name": "Kỵ Sĩ Rồng Con",
+    "role": "Xạ thủ",
+    "color": "#4ade80",
+    "weapon": "Súng cối mini",
+    "rig": "ranged_rig",
+    "baseSkillSet": "blink_burst",
+    "skills": [
+      "Cuồng Xạ Tốc Bắn",
+      "Bom Hẹn Giờ",
+      "Nhảy Đẩy Lùi"
+    ]
+  },
+  {
+    "id": "cung_thu_bang_gia",
+    "name": "Cung Thủ Băng Giá",
+    "role": "Xạ thủ",
+    "color": "#7dd3fc",
+    "weapon": "Cung băng",
+    "rig": "ranged_rig",
+    "baseSkillSet": "poke_beam",
+    "skills": [
+      "Loạt Tên Làm Chậm",
+      "Chim Trinh Sát",
+      "Đại Bàng Băng Choáng"
+    ]
+  },
+  {
+    "id": "xa_thu_riu_xoay",
+    "name": "Xạ Thủ Rìu Xoay",
+    "role": "Xạ thủ",
+    "color": "#fb7185",
+    "weapon": "Song rìu đôi",
+    "rig": "ranged_rig",
+    "baseSkillSet": "dash_slash",
+    "skills": [
+      "Rìu Hồi Đầu",
+      "Bước Chân Rực Lửa",
+      "Bão Rìu Quét Đường"
+    ]
+  },
+  {
+    "id": "khung_long_phun_lua",
+    "name": "Khủng Long Phun Lửa",
+    "role": "Đấu sĩ",
+    "color": "#a3e635",
+    "weapon": "Boomerang đá",
+    "rig": "heavy_hammer",
+    "baseSkillSet": "aoe_slam",
+    "skills": [
+      "Ném Boomerang",
+      "Tích Nộ Khổng Lồ",
+      "Địa Chấn Hất Tung"
+    ]
+  },
+  {
+    "id": "bo_mong_huc_cua",
+    "name": "Bò Mộng Húc Cửa",
+    "role": "Đỡ đòn",
+    "color": "#d97706",
+    "weapon": "Sừng thép",
+    "rig": "heavy_hammer",
+    "baseSkillSet": "hook_pull",
+    "skills": [
+      "Húc Tung Tại Chỗ",
+      "Đẩy Lùi Mục Tiêu",
+      "Tiếng Gầm Giảm Sát"
+    ]
+  },
+  {
+    "id": "cay_soi_cong_vien",
+    "name": "Cây Sồi Công Viên",
+    "role": "Trợ thủ",
+    "color": "#10b981",
+    "weapon": "Cành sồi cổ thụ",
+    "rig": "heavy_hammer",
+    "baseSkillSet": "hook_pull",
+    "skills": [
+      "Rễ Cây Truy Kích",
+      "Khiên Nổ Chậm",
+      "Triệu Hồi Người Đá"
+    ]
+  },
+  {
+    "id": "nguoi_da_thang_may",
+    "name": "Người Đá Thang Máy",
+    "role": "Đỡ đòn",
+    "color": "#64748b",
+    "weapon": "Nắm đấm đá",
+    "rig": "heavy_hammer",
+    "baseSkillSet": "aoe_slam",
+    "skills": [
+      "Mảnh Đá Cướp Tốc",
+      "Đập Tay Chấn Động",
+      "Không Thể Cản Phá"
+    ]
+  }
+];
+const HEROES = [...BASE_15_HEROES, ...EXTRA_30_HEROES].map((h, i) => ({
+  ...h,
+  hp: h.hp || (h.role === "Đỡ đòn" ? 3650 : h.role === "Đấu sĩ" ? 3150 : h.role === "Trợ thủ" ? 2900 : 2550),
+  atk: h.atk || (h.role === "Xạ thủ" || h.role === "Sát thủ" ? 240 : 200),
+  speed: h.speed || (h.role === "Sát thủ" ? 368 : h.role === "Đỡ đòn" ? 320 : 342),
+  quote: h.quote || `${h.name} đã sẵn sàng quẩy tung đấu trường!`,
+  idx: i
+}));
+
+const ROLES = ["Tất cả", "Đấu sĩ", "Sát thủ", "Pháp sư", "Xạ thủ", "Đỡ đòn", "Trợ thủ"];
+let activeRole = "Tất cả", selectedHero = HEROES[0], inMatch = false, voiceEnabled = true;
+
+const AudioEngine = (() => {
+  let ctx = null;
+  function ensure() {
+    if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) ctx = new AC(); }
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function tone(freq, dur, type = "triangle", vol = 0.08, slideTo = null) {
+    const c = ensure(); if (!c) return;
+    const now = c.currentTime, osc = c.createOscillator(), gain = c.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + dur);
+    gain.gain.setValueAtTime(vol, now); gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain); gain.connect(c.destination); osc.start(now); osc.stop(now + dur);
+  }
+  function speak(text) {
+    if (!voiceEnabled || !("speechSynthesis" in window)) return;
+    try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "vi-VN"; u.rate = 1.08; window.speechSynthesis.speak(u); } catch (_) {}
+  }
+  return {
+    atk() { tone(320, 0.11, "sawtooth", 0.06, 120); },
+    skill(idx) {
+      if (idx === 1) tone(520, 0.18, "triangle", 0.08, 780);
+      else if (idx === 2) tone(420, 0.24, "sine", 0.09, 210);
+      else { tone(240, 0.35, "sawtooth", 0.1, 660); setTimeout(() => tone(660, 0.25, "triangle", 0.08, 880), 90); }
+    },
+    kill(label) { tone(587, 0.14, "triangle", 0.1, 880); setTimeout(() => tone(880, 0.28, "triangle", 0.11, 1174), 120); speak(label); },
+    towerDown() { tone(180, 0.45, "sawtooth", 0.11, 55); speak("Trụ địch đã bị phá hủy!"); },
+    say(text) { speak(text); }
+  };
+})();
+
+document.getElementById("btn-voice").onclick = () => {
+  voiceEnabled = !voiceEnabled;
+  document.getElementById("btn-voice").textContent = voiceEnabled ? "🔊 Thoại: Bật" : "🔇 Thoại: Tắt";
+};
+
+const canvas = document.getElementById("game-canvas");
+const ctx = canvas.getContext("2d", { alpha: false });
+let W = 0, H = 0, DPR = 1;
+function resize() { DPR = Math.min(window.devicePixelRatio || 1, 1.5); W = window.innerWidth; H = window.innerHeight; canvas.width = Math.floor(W * DPR); canvas.height = Math.floor(H * DPR); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+window.addEventListener("resize", resize); resize();
+
+function project3D(wx, wy, wz, camX, camY) {
+  const dx = wx - camX, dy = wy - camY, depth = 1 + (dy * 0.00022), scale = Math.max(0.65, Math.min(1.25, 1 / depth));
+  return { x: W * 0.5 + dx * scale, y: H * 0.54 + (dy * 0.72 - wz) * scale, scale };
+}
+
+function drawLivingHero(c, x, y, scale, hero, t, isMoving, atkAnim, facing = 0, team = "blue", isPlayer = false, seals = 0) {
+  const breath = Math.sin(t * 4.2) * 2.2, stride = isMoving ? Math.sin(t * 14) : 0, swing = atkAnim > 0 ? Math.sin((1 - atkAnim) * Math.PI) * 1.35 : 0;
+  const dir = Math.cos(facing) >= 0 ? 1 : -1;
+  c.save(); c.translate(x, y); c.scale(scale, scale);
+
+  c.fillStyle = "rgba(0,0,0,0.42)"; c.beginPath(); c.ellipse(0, 8, 24, 10, 0, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = isPlayer ? "#f5c84c" : (team === "blue" ? "#38bdf8" : "#f87171");
+  c.lineWidth = isPlayer ? 2.8 : 1.6; c.beginPath(); c.ellipse(0, 8, 27, 12, 0, 0, Math.PI * 2); c.stroke();
+
+  // Thủy Thần Ao Làng 4 ấn phong ấn
+  if (hero.id === "thuy_than_ao_lang") {
+    for (let i = 0; i < 4; i++) {
+      const a = t * 1.5 + (i * Math.PI) / 2;
+      c.fillStyle = i < seals ? "#22d3ee" : "rgba(148,163,184,0.35)";
+      c.beginPath(); c.arc(Math.cos(a) * 34, 8 + Math.sin(a) * 15, 5, 0, Math.PI * 2); c.fill();
+    }
+  }
+
+  const wave = Math.sin(t * 9) * 6;
+  c.fillStyle = hero.color; c.beginPath(); c.moveTo(-dir * 6, -16 + breath); c.quadraticCurveTo(-dir * 28, -6 + wave, -dir * 32, 10 + wave * 0.6); c.lineTo(-dir * 6, 4); c.closePath(); c.fill();
+
+  c.strokeStyle = "#1e293b"; c.lineWidth = 6; c.lineCap = "round";
+  c.beginPath(); c.moveTo(-6, 0); c.lineTo(-6 - stride * 9, 10 - Math.abs(stride) * 3); c.moveTo(6, 0); c.lineTo(6 + stride * 9, 10 - Math.abs(stride) * 3); c.stroke();
+
+  c.save(); c.translate(0, -14 + breath);
+  c.fillStyle = team === "blue" ? "#0284c7" : "#b91c1c"; c.beginPath(); c.roundRect(-13, -12, 26, 24, 9); c.fill();
+  c.strokeStyle = hero.color; c.lineWidth = 2; c.stroke();
+  c.fillStyle = "#fde68a"; c.beginPath(); c.arc(dir * 2, -22, 12, 0, Math.PI * 2); c.fill();
+  c.fillStyle = "#0f172a"; c.beginPath(); c.arc(dir * 6, -23, 2, 0, Math.PI * 2); c.fill();
+
+  // Weapon: Đinh ba cho Thủy Thần, Phóng lợn/chai bia cho Anh Ba Boy Phố
+  c.save(); c.translate(dir * 12, -4); c.rotate(dir * (-0.5 + swing));
+  c.strokeStyle = "#f8fafc"; c.lineWidth = 4; c.beginPath(); c.moveTo(0, 0); c.lineTo(dir * 30, -14); c.stroke();
+  if (hero.id === "thuy_than_ao_lang") {
+    c.strokeStyle = "#22d3ee"; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(dir * 24, -12); c.lineTo(dir * 35, -22); c.moveTo(dir * 27, -13); c.lineTo(dir * 38, -11); c.stroke();
+  } else {
+    c.fillStyle = hero.color; c.beginPath(); c.arc(dir * 31, -15, 6, 0, Math.PI * 2); c.fill();
+  }
+  c.restore(); c.restore(); c.restore();
+}
+
+const roleTabsEl = document.getElementById("role-tabs"), heroGridEl = document.getElementById("hero-grid"), teamListEl = document.getElementById("team-list");
+const previewCanvas = document.getElementById("preview-canvas"), pctx = previewCanvas.getContext("2d");
+let previewAtk = 0;
+
+function renderLobby() {
+  document.getElementById("hero-count-pill").textContent = `${HEROES.length} TƯỚNG`;
+  roleTabsEl.innerHTML = ROLES.map(r => `<button class="role-tab ${r === activeRole ? "active" : ""}" data-role="${r}">${r}</button>`).join("");
+  roleTabsEl.querySelectorAll(".role-tab").forEach(btn => btn.onclick = () => { activeRole = btn.dataset.role; renderLobby(); });
+  const list = activeRole === "Tất cả" ? HEROES : HEROES.filter(h => h.role === activeRole);
+  heroGridEl.innerHTML = list.map(h => `<div class="hero-card ${h.id === selectedHero.id ? "selected" : ""}" data-id="${h.id}"><div class="hero-dot" style="background:${h.color}">${h.name.slice(0,1)}</div><div style="min-width:0;"><div class="hero-name">${h.name}</div><div class="hero-role">${h.role}</div></div></div>`).join("");
+  heroGridEl.querySelectorAll(".hero-card").forEach(el => el.onclick = () => { selectedHero = HEROES.find(h => h.id === el.dataset.id) || HEROES[0]; previewAtk = 1; AudioEngine.say(selectedHero.quote); renderLobby(); });
+  document.getElementById("show-role").textContent = selectedHero.role;
+  document.getElementById("show-name").textContent = selectedHero.name;
+  document.getElementById("show-weapon").textContent = selectedHero.weapon;
+  document.getElementById("show-stats").textContent = `HP ${selectedHero.hp} • Công ${selectedHero.atk} • Tốc ${selectedHero.speed} • "${selectedHero.quote}"`;
+  document.getElementById("show-skills").innerHTML = selectedHero.skills.map((s, idx) => `<div class="skill-box"><div class="skill-tag">${idx === 2 ? "ULTI" : "CHIÊU " + (idx + 1)}</div><div class="skill-name">${s}</div></div>`).join("");
+  const allies = [selectedHero, HEROES[7], HEROES[5]], enemies = [HEROES[2], HEROES[3], HEROES[1]];
+  teamListEl.innerHTML = allies.map((h, i) => `<div class="team-slot">Xanh ${i + 1}: ${h.name}</div>`).join("") + enemies.map((h, i) => `<div class="team-slot enemy">Đỏ ${i + 1}: ${h.name}</div>`).join("");
+}
+renderLobby();
+previewCanvas.onclick = () => { previewAtk = 1; AudioEngine.skill(3); AudioEngine.say(selectedHero.quote); };
+document.getElementById("btn-random").onclick = () => { selectedHero = HEROES[Math.floor(Math.random() * HEROES.length)]; previewAtk = 1; AudioEngine.say(selectedHero.quote); renderLobby(); };
+
+const match = { units: [], minions: [], projectiles: [], effects: [], towers: [], cd: { s1: 0, s2: 0, s3: 0, heal: 0, flash: 0, recall: 0 }, kills: 0, deaths: 0, assists: 0, towersDestroyed: 0, firstBloodDone: false, ended: false, waveTimer: 0 };
+let bannerTimer = 0;
+
+function showBanner(msg, voiceMsg) {
+  const el = document.getElementById("kill-banner"); el.textContent = msg; el.classList.add("show"); bannerTimer = 2.4; AudioEngine.kill(voiceMsg || msg);
+}
+
+function spawnWave() {
+  for (let i = 0; i < 3; i++) {
+    match.minions.push({ team: "blue", x: -580 - i * 36, y: (i - 1) * 44, hp: 520, maxHp: 520, atkCd: 0 });
+    match.minions.push({ team: "red",  x: 580 + i * 36,  y: (i - 1) * 44, hp: 520, maxHp: 520, atkCd: 0 });
+  }
+}
+
+function startMatch() {
+  inMatch = true; match.ended = false; match.kills = 0; match.deaths = 0; match.assists = 0; match.towersDestroyed = 0; match.firstBloodDone = false; match.waveTimer = 0;
+  document.getElementById("lobby").classList.add("hidden"); document.getElementById("end-modal").classList.remove("show");
+  document.getElementById("hud").classList.add("active"); document.getElementById("btn-exit").style.display = "inline-flex";
+  document.getElementById("lbl-s1").textContent = selectedHero.skills[0]; document.getElementById("lbl-s2").textContent = selectedHero.skills[1]; document.getElementById("lbl-s3").textContent = selectedHero.skills[2];
+
+  const allies = [selectedHero, HEROES[7], HEROES[5]], enemies = [HEROES[2], HEROES[3], HEROES[1]];
+  match.units = [];
+  allies.forEach((h, i) => match.units.push({ id: "a" + i, team: "blue", isPlayer: i === 0, hero: h, x: -760 + i * 55, y: (i - 1) * 95, z: 0, facing: 0, hp: h.hp, maxHp: h.hp, atkCd: 0, atkAnim: 0, respawn: 0, seals: 0, cd: { s1: 0, s2: 0, s3: 0 } }));
+  enemies.forEach((h, i) => match.units.push({ id: "e" + i, team: "red", isPlayer: false, hero: h, x: 760 - i * 55, y: (i - 1) * 95, z: 0, facing: Math.PI, hp: h.hp, maxHp: h.hp, atkCd: 0, atkAnim: 0, respawn: 0, seals: 0, cd: { s1: 0, s2: 0, s3: 0 } }));
+  match.towers = [{ team: "blue", x: -520, y: 0, hp: 4000, maxHp: 4000 }, { team: "red", x: 520, y: 0, hp: 4000, maxHp: 4000 }];
+  match.minions = []; match.projectiles = []; match.effects = [];
+  match.cd = { s1: 0, s2: 0, s3: 0, heal: 0, flash: 0, recall: 0 };
+  spawnWave();
+  AudioEngine.say(`${selectedHero.name} xuất trận!`);
+}
+
+function exitToLobby() { inMatch = false; document.getElementById("lobby").classList.remove("hidden"); document.getElementById("end-modal").classList.remove("show"); document.getElementById("hud").classList.remove("active"); document.getElementById("btn-exit").style.display = "none"; document.getElementById("match-status").textContent = "SẢNH CHỌN TƯỚNG"; }
+document.getElementById("btn-start").onclick = startMatch; document.getElementById("btn-exit").onclick = exitToLobby; document.getElementById("btn-replay").onclick = exitToLobby;
+
+const joyZone = document.getElementById("joy-zone"), joyBase = document.getElementById("joy-base"), joyKnob = document.getElementById("joy-knob");
+let joyTouchId = null, joyOrigin = { x: 0, y: 0 }, joyVec = { x: 0, y: 0 };
+function updateJoyVisual(bx, by, kx, ky) { joyBase.style.transform = `translate3d(${bx - 59}px, ${by - 59}px, 0)`; joyKnob.style.transform = `translate3d(${kx - 26}px, ${ky - 26}px, 0)`; }
+joyZone.addEventListener("touchstart", (e) => { if (joyTouchId !== null) return; const t = e.changedTouches[0]; joyTouchId = t.identifier; joyOrigin = { x: t.clientX, y: t.clientY }; joyVec = { x: 0, y: 0 }; updateJoyVisual(t.clientX, t.clientY, t.clientX, t.clientY); }, { passive: true });
+window.addEventListener("touchmove", (e) => {
+  for (const t of e.changedTouches) if (t.identifier === joyTouchId) {
+    const dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y, maxR = 54, dist = Math.hypot(dx, dy);
+    if (dist > maxR) { joyOrigin.x += (dx / dist) * (dist - maxR); joyOrigin.y += (dy / dist) * (dist - maxR); }
+    const ndx = t.clientX - joyOrigin.x, ndy = t.clientY - joyOrigin.y, nd = Math.hypot(ndx, ndy), clamped = Math.min(nd, maxR), ang = Math.atan2(ndy, ndx);
+    joyVec.x = nd < 5 ? 0 : Math.cos(ang) * (clamped / maxR); joyVec.y = nd < 5 ? 0 : Math.sin(ang) * (clamped / maxR);
+    updateJoyVisual(joyOrigin.x, joyOrigin.y, joyOrigin.x + Math.cos(ang) * clamped, joyOrigin.y + Math.sin(ang) * clamped);
+  }
+}, { passive: true });
+function releaseJoy(e) { for (const t of e.changedTouches) if (t.identifier === joyTouchId) { joyTouchId = null; joyVec = { x: 0, y: 0 }; joyBase.style.transform = "translate3d(-9999px, -9999px, 0)"; joyKnob.style.transform = "translate3d(-9999px, -9999px, 0)"; } }
+window.addEventListener("touchend", releaseJoy, { passive: true }); window.addEventListener("touchcancel", releaseJoy, { passive: true });
+
+function player() { return match.units.find(u => u.isPlayer); }
+function nearestEnemy(u, maxDist = 520) { let best = null, bd = maxDist; for (const t of match.units) { if (t.team === u.team || t.hp <= 0) continue; const d = Math.hypot(t.x - u.x, t.y - u.y); if (d < bd) { bd = d; best = t; } } return best; }
+
+function applyDamage(attacker, target, dmg) {
+  if (!target || target.hp <= 0) return;
+  target.hp = Math.max(0, target.hp - dmg);
+  match.effects.push({ type: "dmg", x: target.x, y: target.y, z: 46, text: "-" + Math.round(dmg), life: 0.7 });
+  if (target.hp === 0) {
+    target.respawn = 6.5;
+    if (attacker && attacker.isPlayer) { match.kills++; const tag = !match.firstBloodDone ? "CHIẾN CÔNG ĐẦU!" : "HẠ GỤC!"; match.firstBloodDone = true; showBanner(`${tag} ${attacker.hero.name} hạ ${target.hero.name}`, `${tag} ${target.hero.name}`); }
+    else if (target.isPlayer) { match.deaths++; showBanner("BẠN ĐÃ BỊ HẠ GỤC!", "Bạn đã bị hạ gục"); }
+  }
+}
+
+function triggerSkill(key, actor = player()) {
+  if (!actor || actor.hp <= 0 || match.ended) return;
+  const target = nearestEnemy(actor, 560), angle = target ? Math.atan2(target.y - actor.y, target.x - actor.x) : actor.facing;
+  actor.facing = angle;
+
+  if (key === "atk") {
+    if (actor.atkCd > 0) return; actor.atkCd = 0.42; actor.atkAnim = 1;
+    if (actor.isPlayer) AudioEngine.atk();
+    if (actor.hero.id === "thuy_than_ao_lang") actor.seals = Math.min(4, actor.seals + 1);
+    const projKind = actor.hero.id === "anh_ba_boy_pho" ? "beer" : (actor.hero.id === "thuy_than_ao_lang" ? "trident" : "orb");
+    match.projectiles.push({ team: actor.team, owner: actor, x: actor.x + Math.cos(angle) * 28, y: actor.y + Math.sin(angle) * 28, vx: Math.cos(angle) * 620, vy: Math.sin(angle) * 620, dmg: actor.hero.atk, life: 0.65, kind: projKind, color: actor.hero.color });
+  } else if (key === "s1" && match.cd.s1 <= 0) {
+    match.cd.s1 = 4.5; actor.atkAnim = 1; if (actor.isPlayer) { AudioEngine.skill(1); AudioEngine.say(actor.hero.skills[0]); }
+    if (actor.hero.id === "thuy_than_ao_lang") actor.seals = Math.min(4, actor.seals + 1);
+    actor.x = Math.max(-960, Math.min(960, actor.x + Math.cos(angle) * 115)); actor.y = Math.max(-320, Math.min(320, actor.y + Math.sin(angle) * 115));
+    match.projectiles.push({ team: actor.team, owner: actor, x: actor.x, y: actor.y, vx: Math.cos(angle) * 740, vy: Math.sin(angle) * 740, dmg: actor.hero.atk * 1.4, life: 0.55, kind: actor.hero.id === "anh_ba_boy_pho" ? "beer" : "trident", color: "#38bdf8" });
+  } else if (key === "s2" && match.cd.s2 <= 0) {
+    match.cd.s2 = 6.5; actor.atkAnim = 1; if (actor.isPlayer) { AudioEngine.skill(2); AudioEngine.say(actor.hero.skills[1]); }
+    match.effects.push({ type: "ring", x: actor.x, y: actor.y, color: "#c084fc", life: 0.55, r: 170 });
+    for (const u of match.units) if (u.team !== actor.team && u.hp > 0 && Math.hypot(u.x - actor.x, u.y - actor.y) < 220) applyDamage(actor, u, actor.hero.atk * 1.5);
+  } else if (key === "s3" && match.cd.s3 <= 0) {
+    match.cd.s3 = 11.0; actor.atkAnim = 1; if (actor.isPlayer) { AudioEngine.skill(3); AudioEngine.say(actor.hero.skills[2]); }
+    if (actor.hero.id === "thuy_than_ao_lang") actor.seals = 4;
+    const tx = target ? target.x : actor.x + Math.cos(angle) * 210, ty = target ? target.y : actor.y + Math.sin(angle) * 210;
+    actor.x = Math.max(-960, Math.min(960, tx)); actor.y = Math.max(-320, Math.min(320, ty)); actor.z = 38;
+    match.effects.push({ type: "ring", x: actor.x, y: actor.y, color: "#f5c84c", life: 0.75, r: 240 });
+    for (const u of match.units) if (u.team !== actor.team && u.hp > 0 && Math.hypot(u.x - actor.x, u.y - actor.y) < 260) applyDamage(actor, u, actor.hero.atk * 2.15);
+  } else if (key === "heal" && match.cd.heal <= 0) {
+    match.cd.heal = 16; actor.hp = Math.min(actor.maxHp, actor.hp + actor.maxHp * 0.28); match.effects.push({ type: "ring", x: actor.x, y: actor.y, color: "#4ade80", life: 0.5, r: 95 });
+  } else if (key === "flash" && match.cd.flash <= 0) {
+    match.cd.flash = 14; actor.x = Math.max(-960, Math.min(960, actor.x + Math.cos(angle) * 195)); actor.y = Math.max(-320, Math.min(320, actor.y + Math.sin(angle) * 195));
+  } else if (key === "recall") {
+    actor.x = -760; actor.y = 0; actor.hp = actor.maxHp;
+  } else if (key === "minion" || key === "tower") {
+    triggerSkill("atk", actor);
+    const enemyTower = match.towers.find(tw => tw.team !== actor.team && tw.hp > 0);
+    if (enemyTower && Math.hypot(enemyTower.x - actor.x, enemyTower.y - actor.y) < 260) {
+      enemyTower.hp = Math.max(0, enemyTower.hp - actor.hero.atk * 1.4);
+      match.effects.push({ type: "dmg", x: enemyTower.x, y: enemyTower.y, z: 75, text: "-" + Math.round(actor.hero.atk * 1.4), life: 0.65 });
+      if (enemyTower.hp === 0) { match.towersDestroyed++; AudioEngine.towerDown(); if (enemyTower.team === "red") finishMatch(true); }
+    }
+  }
+}
+
+document.querySelectorAll(".hud-btn[data-key]").forEach(btn => { const k = btn.dataset.key; btn.addEventListener("pointerdown", (e) => { e.preventDefault(); triggerSkill(k); }); });
+function finishMatch(victory) { if (match.ended) return; match.ended = true; document.getElementById("end-title").textContent = victory ? "CHIẾN THẮNG!" : "THẤT BẠI!"; document.getElementById("end-sub").textContent = `K/D/A: ${match.kills}/${match.deaths}/${match.assists} • Trụ hạ: ${match.towersDestroyed}`; document.getElementById("end-modal").classList.add("show"); AudioEngine.say(victory ? "Chiến thắng!" : "Thất bại!"); }
+
+let lastTime = performance.now(), simTime = 0;
+function tick(now) {
+  const dt = Math.min(0.033, (now - lastTime) / 1000); lastTime = now; simTime += dt;
+  if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) document.getElementById("kill-banner").classList.remove("show"); }
+
+  if (!inMatch) {
+    pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height); previewAtk = Math.max(0, previewAtk - dt * 2.2);
+    drawLivingHero(pctx, previewCanvas.width * 0.5, previewCanvas.height * 0.64, 2.2, selectedHero, simTime, true, previewAtk, 0, "blue", true, 4);
+    ctx.fillStyle = "#07101c"; ctx.fillRect(0, 0, W, H);
+  } else {
+    const p = player();
+    for (const k of Object.keys(match.cd)) match.cd[k] = Math.max(0, match.cd[k] - dt);
+    match.waveTimer += dt; if (match.waveTimer >= 16) { match.waveTimer = 0; spawnWave(); }
+
+    let pMoving = false;
+    if (p && p.hp > 0 && !match.ended) {
+      const mag = Math.hypot(joyVec.x, joyVec.y); pMoving = mag > 0.06;
+      p.x = Math.max(-960, Math.min(960, p.x + joyVec.x * p.hero.speed * dt));
+      p.y = Math.max(-320, Math.min(320, p.y + joyVec.y * p.hero.speed * dt));
+      if (pMoving) p.facing = Math.atan2(joyVec.y, joyVec.x);
+      p.z = Math.max(0, p.z - 150 * dt); p.atkCd = Math.max(0, p.atkCd - dt); p.atkAnim = Math.max(0, p.atkAnim - dt * 3.2);
+    }
+
+    for (const u of match.units) {
+      if (u.hp <= 0) { u.respawn -= dt; if (u.respawn <= 0) { u.hp = u.maxHp; u.x = u.team === "blue" ? -760 : 760; u.y = 0; } continue; }
+      if (u.isPlayer || match.ended) continue;
+      u.atkCd = Math.max(0, u.atkCd - dt); u.atkAnim = Math.max(0, u.atkAnim - dt * 3.2);
+      const foe = nearestEnemy(u, 600);
+      if (foe) { const dx = foe.x - u.x, dy = foe.y - u.y, d = Math.hypot(dx, dy); u.facing = Math.atan2(dy, dx); if (d > 210) { u.x += (dx / d) * 180 * dt; u.y += (dy / d) * 180 * dt; } else if (u.atkCd <= 0) triggerSkill("atk", u); }
+    }
+
+    // Minions push lane
+    match.minions = match.minions.filter(m => {
+      if (m.hp <= 0) return false;
+      const dir = m.team === "blue" ? 1 : -1;
+      m.x += dir * 95 * dt;
+      for (const o of match.minions) if (o.team !== m.team && o.hp > 0 && Math.hypot(o.x - m.x, o.y - m.y) < 42) { o.hp -= 45 * dt; m.hp -= 45 * dt; }
+      return Math.abs(m.x) < 920;
+    });
+
+    // Projectiles
+    match.projectiles = match.projectiles.filter(pr => {
+      pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
+      for (const u of match.units) {
+        if (u.team !== pr.team && u.hp > 0 && Math.hypot(u.x - pr.x, u.y - pr.y) < 34) {
+          applyDamage(pr.owner, u, pr.dmg);
+          return false;
+        }
+      }
+      return pr.life > 0;
+    });
+
+    const camX = p ? p.x : 0, camY = p ? p.y : 0;
+    ctx.fillStyle = "#0b1a24"; ctx.fillRect(0, 0, W, H);
+    const g0 = project3D(-1050, -360, 0, camX, camY), g1 = project3D(1050, 360, 0, camX, camY);
+    ctx.fillStyle = "#16352c"; ctx.fillRect(0, Math.min(g0.y, g1.y), W, Math.abs(g1.y - g0.y) + 120);
+    ctx.fillStyle = "#2b384a"; ctx.fillRect(0, H * 0.54 - 165, W, 330);
+
+    for (const tw of match.towers) {
+      if (tw.hp <= 0) continue;
+      const pr = project3D(tw.x, tw.y, 0, camX, camY), top = project3D(tw.x, tw.y, 88, camX, camY);
+      ctx.fillStyle = tw.team === "blue" ? "#38bdf8" : "#f87171"; ctx.beginPath(); ctx.ellipse(pr.x, pr.y, 26 * pr.scale, 12 * pr.scale, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#cbd5e1"; ctx.fillRect(pr.x - 10 * pr.scale, top.y, 20 * pr.scale, pr.y - top.y);
+      ctx.fillStyle = tw.team === "blue" ? "#7dd3fc" : "#fca5a5"; ctx.beginPath(); ctx.arc(top.x, top.y, 13 * pr.scale, 0, Math.PI * 2); ctx.fill();
+    }
+
+    for (const m of match.minions) {
+      const pr = project3D(m.x, m.y, 10, camX, camY);
+      ctx.fillStyle = m.team === "blue" ? "#60a5fa" : "#f87171";
+      ctx.beginPath(); ctx.arc(pr.x, pr.y, 8 * pr.scale, 0, Math.PI * 2); ctx.fill();
+    }
+
+    for (const u of [...match.units].sort((a, b) => a.y - b.y)) {
+      if (u.hp <= 0) continue;
+      const base = project3D(u.x, u.y, u.z, camX, camY);
+      drawLivingHero(ctx, base.x, base.y, base.scale * 1.15, u.hero, simTime, u.isPlayer ? pMoving : true, u.atkAnim, u.facing, u.team, u.isPlayer, u.seals);
+      const bw = 60 * base.scale;
+      ctx.fillStyle = "rgba(0,0,0,0.65)"; ctx.fillRect(base.x - bw / 2, base.y - 54 * base.scale, bw, 6);
+      ctx.fillStyle = u.team === "blue" ? "#4ade80" : "#f87171"; ctx.fillRect(base.x - bw / 2, base.y - 54 * base.scale, bw * (u.hp / u.maxHp), 6);
+      ctx.fillStyle = "#fff"; ctx.font = "700 11px sans-serif"; ctx.textAlign = "center"; ctx.fillText(u.hero.name, base.x, base.y - 60 * base.scale);
+    }
+
+    for (const pr of match.projectiles) {
+      const p3 = project3D(pr.x, pr.y, 24, camX, camY);
+      ctx.fillStyle = pr.kind === "beer" ? "#f59e0b" : (pr.kind === "trident" ? "#22d3ee" : pr.color);
+      ctx.beginPath(); ctx.arc(p3.x, p3.y, 7 * p3.scale, 0, Math.PI * 2); ctx.fill();
+    }
+
+    match.effects = match.effects.filter(ef => {
+      ef.life -= dt; if (ef.life <= 0) return false;
+      const pr = project3D(ef.x, ef.y, ef.z || 10, camX, camY);
+      if (ef.type === "dmg") { ctx.fillStyle = "#fde047"; ctx.font = "900 13px sans-serif"; ctx.textAlign = "center"; ctx.fillText(ef.text, pr.x, pr.y - (1 - ef.life) * 32); }
+      else { ctx.strokeStyle = ef.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(pr.x, pr.y, ef.r * (1.2 - ef.life) * pr.scale, ef.r * 0.55 * (1.2 - ef.life) * pr.scale, 0, 0, Math.PI * 2); ctx.stroke(); }
+      return true;
+    });
+
+    document.getElementById("match-status").textContent = `3VS3 • K/D/A ${match.kills}/${match.deaths}/${match.assists} • Trụ ${match.towersDestroyed}`;
+    document.getElementById("lbl-s1").textContent = match.cd.s1 > 0 ? match.cd.s1.toFixed(1) + "s" : selectedHero.skills[0];
+    document.getElementById("lbl-s2").textContent = match.cd.s2 > 0 ? match.cd.s2.toFixed(1) + "s" : selectedHero.skills[1];
+    document.getElementById("lbl-s3").textContent = match.cd.s3 > 0 ? match.cd.s3.toFixed(1) + "s" : selectedHero.skills[2];
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
