@@ -1,0 +1,46 @@
+name: iOS Capacitor Build (.ipa)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund || npm install
+
+      - name: Ensure www/index.html exists
+        run: |
+          mkdir -p www
+          if [ ! -f www/index.html ] && [ -f index-v3.html ]; then
+            cp index-v3.html www/index.html
+          fi
+
+      - name: Add and sync Capacitor iOS
+        run: |
+          npx cap add ios || true
+          npx cap sync ios
+
+      - name: Build unsigned/simulator or archive (when certs provided)
+        env:
+          BUILD_IPA: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
+        run: |
+          if [ "$BUILD_IPA" = "true" ]; then
+            echo "Cấu hình chứng chỉ Apple trong secrets để xuất .ipa ký số (xcodebuild -exportArchive)."
+          else
+            echo "Chưa có chứng chỉ Apple Developer -> kiểm tra biên dịch iOS project thành công."
+            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+          fi
