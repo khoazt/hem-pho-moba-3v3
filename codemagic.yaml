@@ -3,6 +3,8 @@ workflows:
     name: iOS Capacitor Unsigned IPA
     max_build_duration: 45
     environment:
+      groups:
+        - github_release
       vars:
         BUNDLE_ID: vn.hempho.moba3v3
       node: 20
@@ -69,5 +71,35 @@ workflows:
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
           zip -qry hem-pho-moba-3v3-unsigned.ipa Payload
+      - name: Publish IPA to GitHub Release
+        script: |
+          set -euo pipefail
+          test -n "${GH_RELEASE_TOKEN:-}"
+          TAG="ipa-latest"
+          REPO="khoazt/hem-pho-moba-3v3"
+          API="https://api.github.com/repos/${REPO}"
+          AUTH="Authorization: Bearer ${GH_RELEASE_TOKEN}"
+
+          REL_JSON=$(curl -sS -H "$AUTH" "${API}/releases/tags/${TAG}" || true)
+          UPLOAD_URL=$(echo "$REL_JSON" | sed -n 's/.*"upload_url"[ ]*:[ ]*"\([^"{]*\).*/\1/p' | head -n 1)
+
+          if [ -z "$UPLOAD_URL" ]; then
+            CREATE_JSON=$(curl -sfS -X POST -H "$AUTH" -H "Content-Type: application/json" \
+              -d "{\"tag_name\":\"${TAG}\",\"name\":\"Unsigned IPA Latest\",\"draft\":false,\"prerelease\":true}" \
+              "${API}/releases")
+            UPLOAD_URL=$(echo "$CREATE_JSON" | sed -n 's/.*"upload_url"[ ]*:[ ]*"\([^"{]*\).*/\1/p' | head -n 1)
+            REL_ID=$(echo "$CREATE_JSON" | sed -n 's/.*"id"[ ]*:[ ]*\([0-9]*\).*/\1/p' | head -n 1)
+          else
+            REL_ID=$(echo "$REL_JSON" | sed -n 's/.*"id"[ ]*:[ ]*\([0-9]*\).*/\1/p' | head -n 1)
+            ASSETS_JSON=$(curl -sfS -H "$AUTH" "${API}/releases/${REL_ID}/assets")
+            ASSET_ID=$(echo "$ASSETS_JSON" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['id'] for a in data if a['name']=='hem-pho-moba-3v3-unsigned.ipa'), ''))" 2>/dev/null || true)
+            if [ -n "$ASSET_ID" ]; then
+              curl -sfS -X DELETE -H "$AUTH" "${API}/releases/${REL_ID}/assets/${ASSET_ID}" >/dev/null
+            fi
+          fi
+
+          curl -sfS -X POST -H "$AUTH" -H "Content-Type: application/octet-stream" \
+            --data-binary @hem-pho-moba-3v3-unsigned.ipa \
+            "${UPLOAD_URL}?name=hem-pho-moba-3v3-unsigned.ipa" >/dev/null
     artifacts:
       - hem-pho-moba-3v3-unsigned.ipa
