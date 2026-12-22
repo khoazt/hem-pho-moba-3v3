@@ -8,7 +8,8 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-latest
+    runs-on: macos-14
+    timeout-minutes: 25
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -20,27 +21,37 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund || npm install
+        run: npm install --no-audit --no-fund
 
-      - name: Ensure www/index.html exists
+      - name: Verify www/index.html
         run: |
           mkdir -p www
-          if [ ! -f www/index.html ] && [ -f index-v3.html ]; then
-            cp index-v3.html www/index.html
-          fi
+          test -f www/index.html
 
-      - name: Add and sync Capacitor iOS
+      - name: Add and sync Capacitor iOS (fast)
         run: |
-          npx cap add ios || true
+          npx cap add ios
           npx cap sync ios
 
-      - name: Build unsigned/simulator or archive (when certs provided)
-        env:
-          BUILD_IPA: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
+      - name: Build unsigned iOS app & package .ipa
         run: |
-          if [ "$BUILD_IPA" = "true" ]; then
-            echo "Cấu hình chứng chỉ Apple trong secrets để xuất .ipa ký số (xcodebuild -exportArchive)."
-          else
-            echo "Chưa có chứng chỉ Apple Developer -> kiểm tra biên dịch iOS project thành công."
-            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
-          fi
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            build
+
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry hem-pho-moba-3v3-unsigned.ipa Payload
+
+      - name: Upload .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hem-pho-moba-3v3-ios-ipa
+          path: hem-pho-moba-3v3-unsigned.ipa
