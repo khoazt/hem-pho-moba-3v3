@@ -26,9 +26,13 @@ workflows:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            ONLY_ACTIVE_ARCH=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            PROVISIONING_PROFILE="" \
             build
           APP_PATH="$(find build/Build/Products/Release-iphoneos -name "*.app" -maxdepth 1 | head -n 1)"
           test -n "$APP_PATH"
