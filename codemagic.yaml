@@ -18,31 +18,31 @@ workflows:
           set -euo pipefail
           npx cap add ios || true
           cat > ios/App/Podfile <<'EOF'
-require_relative '../../node_modules/@capacitor/ios/scripts/pods_helpers'
+          require_relative '../../node_modules/@capacitor/ios/scripts/pods_helpers'
 
-platform :ios, '15.0'
-use_frameworks! :linkage => :static
+          platform :ios, '15.0'
+          use_frameworks! :linkage => :static
 
-install! 'cocoapods', :disable_input_output_paths => true
+          install! 'cocoapods', :disable_input_output_paths => true
 
-def capacitor_pods
-  pod 'Capacitor', :path => '../../node_modules/@capacitor/ios'
-  pod 'CapacitorCordova', :path => '../../node_modules/@capacitor/ios'
-end
+          def capacitor_pods
+            pod 'Capacitor', :path => '../../node_modules/@capacitor/ios'
+            pod 'CapacitorCordova', :path => '../../node_modules/@capacitor/ios'
+          end
 
-target 'App' do
-  capacitor_pods
-end
+          target 'App' do
+            capacitor_pods
+          end
 
-post_install do |installer|
-  assertDeploymentTarget(installer)
-  installer.pods_project.targets.each do |target|
-    target.build_configurations.each do |config|
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-    end
-  end
-end
-EOF
+          post_install do |installer|
+            assertDeploymentTarget(installer)
+            installer.pods_project.targets.each do |target|
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+              end
+            end
+          end
+          EOF
           npx cap sync ios
       - name: Build unsigned IPA
         script: |
