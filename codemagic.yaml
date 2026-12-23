@@ -17,11 +17,40 @@ workflows:
       - name: Install dependencies
         script: |
           set -euo pipefail
+          test -f www/index.html
+
           if [ -f package-lock.json ]; then
             npm ci
           else
             npm install
           fi
+
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+
+          if [ -f capacitor.config.json ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "capacitor.config.json";
+              const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+              cfg.appId = process.env.BUNDLE_ID;
+              cfg.appName = process.env.APP_NAME;
+              cfg.webDir = "www";
+              fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+            '
+          elif [ -f capacitor.config.ts ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "capacitor.config.ts";
+              let src = fs.readFileSync(p, "utf8");
+              src = src.replace(/appId:\s*["'"'"'][^"'"'"']*["'"'"']/, `appId: "${process.env.BUNDLE_ID}"`);
+              src = src.replace(/appName:\s*["'"'"'][^"'"'"']*["'"'"']/, `appName: "${process.env.APP_NAME}"`);
+              src = src.replace(/webDir:\s*["'"'"'][^"'"'"']*["'"'"']/, `webDir: "www"`);
+              fs.writeFileSync(p, src);
+            '
+          fi
+
           npx cap sync ios
 
       - name: Configure iOS Podfile & deployment target
@@ -37,6 +66,7 @@ workflows:
         script: |
           set -euo pipefail
           : "${BUNDLE_ID:?Missing BUNDLE_ID}"
+          rm -rf build
           mkdir -p build/ipa/Payload
 
           xcodebuild \
@@ -55,14 +85,12 @@ workflows:
             PRODUCT_BUNDLE_IDENTIFIER="${BUNDLE_ID}" \
             build
 
-          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -name "*.app" -maxdepth 1 | head -n 1 || true)
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1 || true)
           echo "APP_PATH=${APP_PATH}"
           test -n "${APP_PATH}" && test -d "${APP_PATH}"
 
           cp -R "${APP_PATH}" "build/ipa/Payload/"
-          cd build/ipa
-          zip -qry "../${ASSET_NAME}" Payload
-          cd ../..
+          (cd build/ipa && zip -qry "../${ASSET_NAME}" Payload)
 
           test -f "build/${ASSET_NAME}"
           ls -lh "build/${ASSET_NAME}"
