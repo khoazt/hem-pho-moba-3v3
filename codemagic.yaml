@@ -30,7 +30,7 @@ workflows:
           fi
 
           if [ -f capacitor.config.json ]; then
-            node -e '
+            BUNDLE_ID="${BUNDLE_ID}" APP_NAME="${APP_NAME}" node -e '
               const fs = require("fs");
               const p = "capacitor.config.json";
               const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
@@ -40,13 +40,13 @@ workflows:
               fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
             '
           elif [ -f capacitor.config.ts ]; then
-            node -e '
+            BUNDLE_ID="${BUNDLE_ID}" APP_NAME="${APP_NAME}" node -e '
               const fs = require("fs");
               const p = "capacitor.config.ts";
               let src = fs.readFileSync(p, "utf8");
-              src = src.replace(/appId:\s*["'"'"'][^"'"'"']*["'"'"']/, `appId: "${process.env.BUNDLE_ID}"`);
-              src = src.replace(/appName:\s*["'"'"'][^"'"'"']*["'"'"']/, `appName: "${process.env.APP_NAME}"`);
-              src = src.replace(/webDir:\s*["'"'"'][^"'"'"']*["'"'"']/, `webDir: "www"`);
+              src = src.replace(/appId:\s*["'\''"][^"'\''"]*["'\''"]/, `appId: "${process.env.BUNDLE_ID}"`);
+              src = src.replace(/appName:\s*["'\''"][^"'\''"]*["'\''"]/, `appName: "${process.env.APP_NAME}"`);
+              src = src.replace(/webDir:\s*["'\''"][^"'\''"]*["'\''"]/, `webDir: "www"`);
               fs.writeFileSync(p, src);
             '
           fi
@@ -111,7 +111,7 @@ workflows:
           AUTH="Authorization: Bearer ${GH_RELEASE_TOKEN}"
           HDR=(-H "${AUTH}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 
-          rm -f /tmp/rel.json /tmp/assets.json /tmp/upload.json
+          rm -f /tmp/rel.json /tmp/assets.json /tmp/upload.json /tmp/del.json
           GET_CODE=$(curl -sS -o /tmp/rel.json -w "%{http_code}" "${HDR[@]}" "${API}/releases/tags/${RELEASE_TAG}")
           echo "GET release HTTP: ${GET_CODE}"
 
@@ -130,22 +130,33 @@ workflows:
             exit 1
           fi
 
-          REL_ID=$(python3 -c "import json; d=json.load(open('/tmp/rel.json')); print(d.get('id',''))")
-          UPLOAD_BASE=$(python3 -c "import json; d=json.load(open('/tmp/rel.json')); print(d.get('upload_url','').split('{')[0])")
+          REL_ID=$(python3 - <<'PY'
+import json
+d = json.load(open('/tmp/rel.json'))
+print(d.get('id', ''))
+PY
+)
+          UPLOAD_BASE=$(python3 - <<'PY'
+import json
+d = json.load(open('/tmp/rel.json'))
+print(d.get('upload_url', '').split('{')[0])
+PY
+)
           echo "REL_ID=${REL_ID}"
           test -n "${REL_ID}" && test -n "${UPLOAD_BASE}"
 
           ASSETS_CODE=$(curl -sS -o /tmp/assets.json -w "%{http_code}" "${HDR[@]}" "${API}/releases/${REL_ID}/assets")
           echo "GET assets HTTP: ${ASSETS_CODE}"
           if [ "${ASSETS_CODE}" = "200" ]; then
-            OLD_IDS=$(python3 -c "
-import json
+            OLD_IDS=$(ASSET_NAME="${ASSET_NAME}" python3 - <<'PY'
+import json, os
 data = json.load(open('/tmp/assets.json'))
-target = '${ASSET_NAME}'
+target = os.environ['ASSET_NAME']
 alt = target.replace('-', '.')
 ids = [str(a['id']) for a in data if a.get('name') in (target, alt)]
 print(' '.join(ids))
-")
+PY
+)
             for aid in ${OLD_IDS}; do
               DEL_CODE=$(curl -sS -o /tmp/del.json -w "%{http_code}" -X DELETE "${HDR[@]}" "${API}/releases/${REL_ID}/assets/${aid}")
               echo "DELETE asset ${aid} HTTP: ${DEL_CODE}"
