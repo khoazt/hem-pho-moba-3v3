@@ -133,31 +133,49 @@ workflows:
           REL_ID=$(python3 -c "import json; d=json.load(open('/tmp/rel.json')); print(d.get('id',''))")
           UPLOAD_BASE=$(python3 -c "import json; d=json.load(open('/tmp/rel.json')); print(d.get('upload_url','').split('{')[0])")
           echo "REL_ID=${REL_ID}"
-          echo "UPLOAD_BASE=${UPLOAD_BASE}"
           test -n "${REL_ID}" && test -n "${UPLOAD_BASE}"
 
           ASSETS_CODE=$(curl -sS -o /tmp/assets.json -w "%{http_code}" "${HDR[@]}" "${API}/releases/${REL_ID}/assets")
           echo "GET assets HTTP: ${ASSETS_CODE}"
           if [ "${ASSETS_CODE}" = "200" ]; then
-            OLD_ID=$(python3 -c "import json; data=json.load(open('/tmp/assets.json')); print(next((str(a['id']) for a in data if a.get('name')=='${ASSET_NAME}'), ''))")
-            if [ -n "${OLD_ID}" ]; then
-              DEL_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -X DELETE "${HDR[@]}" "${API}/releases/${REL_ID}/assets/${OLD_ID}")
-              echo "DELETE old asset HTTP: ${DEL_CODE}"
-            fi
+            OLD_IDS=$(python3 -c "
+import json
+data = json.load(open('/tmp/assets.json'))
+target = '${ASSET_NAME}'
+alt = target.replace('-', '.')
+ids = [str(a['id']) for a in data if a.get('name') in (target, alt)]
+print(' '.join(ids))
+")
+            for aid in ${OLD_IDS}; do
+              DEL_CODE=$(curl -sS -o /tmp/del.json -w "%{http_code}" -X DELETE "${HDR[@]}" "${API}/releases/${REL_ID}/assets/${aid}")
+              echo "DELETE asset ${aid} HTTP: ${DEL_CODE}"
+            done
           fi
 
+          UPLOAD_NAME="${ASSET_NAME}"
           UPLOAD_CODE=$(curl -sS -o /tmp/upload.json -w "%{http_code}" -X POST \
             -H "${AUTH}" \
             -H "Content-Type: application/octet-stream" \
             --data-binary @"${IPA_PATH}" \
-            "${UPLOAD_BASE}?name=${ASSET_NAME}")
+            "${UPLOAD_BASE}?name=${UPLOAD_NAME}")
           echo "UPLOAD asset HTTP: ${UPLOAD_CODE}"
+
+          if [ "${UPLOAD_CODE}" = "422" ]; then
+            UPLOAD_NAME="hem-pho-moba-3v3-unsigned-build${CM_BUILD_ID:-$(date +%s)}.ipa"
+            echo "Fallback upload as ${UPLOAD_NAME}"
+            UPLOAD_CODE=$(curl -sS -o /tmp/upload.json -w "%{http_code}" -X POST \
+              -H "${AUTH}" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary @"${IPA_PATH}" \
+              "${UPLOAD_BASE}?name=${UPLOAD_NAME}")
+            echo "FALLBACK UPLOAD HTTP: ${UPLOAD_CODE}"
+          fi
 
           if [ "${UPLOAD_CODE}" != "201" ] && [ "${UPLOAD_CODE}" != "200" ]; then
             cat /tmp/upload.json
             exit 1
           fi
 
-          echo "Published ${ASSET_NAME} to https://github.com/${GH_REPO}/releases/tag/${RELEASE_TAG}"
+          echo "Published ${UPLOAD_NAME} to https://github.com/${GH_REPO}/releases/tag/${RELEASE_TAG}"
     artifacts:
       - build/*.ipa
