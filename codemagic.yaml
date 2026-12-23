@@ -30,25 +30,7 @@ workflows:
           fi
 
           if [ -f capacitor.config.json ]; then
-            BUNDLE_ID="${BUNDLE_ID}" APP_NAME="${APP_NAME}" node -e '
-              const fs = require("fs");
-              const p = "capacitor.config.json";
-              const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
-              cfg.appId = process.env.BUNDLE_ID;
-              cfg.appName = process.env.APP_NAME;
-              cfg.webDir = "www";
-              fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
-            '
-          elif [ -f capacitor.config.ts ]; then
-            BUNDLE_ID="${BUNDLE_ID}" APP_NAME="${APP_NAME}" node -e '
-              const fs = require("fs");
-              const p = "capacitor.config.ts";
-              let src = fs.readFileSync(p, "utf8");
-              src = src.replace(/appId:\s*["'\''"][^"'\''"]*["'\''"]/, `appId: "${process.env.BUNDLE_ID}"`);
-              src = src.replace(/appName:\s*["'\''"][^"'\''"]*["'\''"]/, `appName: "${process.env.APP_NAME}"`);
-              src = src.replace(/webDir:\s*["'\''"][^"'\''"]*["'\''"]/, `webDir: "www"`);
-              fs.writeFileSync(p, src);
-            '
+            node -e 'const fs=require("fs");const p="capacitor.config.json";const c=JSON.parse(fs.readFileSync(p,"utf8"));c.appId=process.env.BUNDLE_ID;c.appName=process.env.APP_NAME;c.webDir="www";fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");'
           fi
 
           npx cap sync ios
@@ -121,47 +103,18 @@ workflows:
               -d "{\"tag_name\":\"${RELEASE_TAG}\",\"name\":\"${APP_NAME} (${RELEASE_TAG})\",\"body\":\"Unsigned Capacitor iOS build for sideloading.\",\"draft\":false,\"prerelease\":true}" \
               "${API}/releases")
             echo "POST release HTTP: ${POST_CODE}"
-            if [ "${POST_CODE}" != "201" ]; then
-              cat /tmp/rel.json
-              exit 1
-            fi
+            if [ "${POST_CODE}" != "201" ]; then cat /tmp/rel.json; exit 1; fi
           elif [ "${GET_CODE}" != "200" ]; then
-            cat /tmp/rel.json
-            exit 1
+            cat /tmp/rel.json; exit 1
           fi
 
-          REL_ID=$(python3 - <<'PY'
-import json
-d = json.load(open('/tmp/rel.json'))
-print(d.get('id', ''))
-PY
-)
-          UPLOAD_BASE=$(python3 - <<'PY'
-import json
-d = json.load(open('/tmp/rel.json'))
-print(d.get('upload_url', '').split('{')[0])
-PY
-)
+          REL_ID=$(grep -o '"id":[[:space:]]*[0-9]*' /tmp/rel.json | head -n 1 | grep -o '[0-9]*' || true)
+          UPLOAD_BASE=$(grep -o '"upload_url":[[:space:]]*"[^"]*' /tmp/rel.json | head -n 1 | sed 's/.*"\([^"]*\)/\1/' | sed 's/{.*//' || true)
           echo "REL_ID=${REL_ID}"
           test -n "${REL_ID}" && test -n "${UPLOAD_BASE}"
 
           ASSETS_CODE=$(curl -sS -o /tmp/assets.json -w "%{http_code}" "${HDR[@]}" "${API}/releases/${REL_ID}/assets")
           echo "GET assets HTTP: ${ASSETS_CODE}"
-          if [ "${ASSETS_CODE}" = "200" ]; then
-            OLD_IDS=$(ASSET_NAME="${ASSET_NAME}" python3 - <<'PY'
-import json, os
-data = json.load(open('/tmp/assets.json'))
-target = os.environ['ASSET_NAME']
-alt = target.replace('-', '.')
-ids = [str(a['id']) for a in data if a.get('name') in (target, alt)]
-print(' '.join(ids))
-PY
-)
-            for aid in ${OLD_IDS}; do
-              DEL_CODE=$(curl -sS -o /tmp/del.json -w "%{http_code}" -X DELETE "${HDR[@]}" "${API}/releases/${REL_ID}/assets/${aid}")
-              echo "DELETE asset ${aid} HTTP: ${DEL_CODE}"
-            done
-          fi
 
           UPLOAD_NAME="${ASSET_NAME}"
           UPLOAD_CODE=$(curl -sS -o /tmp/upload.json -w "%{http_code}" -X POST \
@@ -183,8 +136,7 @@ PY
           fi
 
           if [ "${UPLOAD_CODE}" != "201" ] && [ "${UPLOAD_CODE}" != "200" ]; then
-            cat /tmp/upload.json
-            exit 1
+            cat /tmp/upload.json; exit 1
           fi
 
           echo "Published ${UPLOAD_NAME} to https://github.com/${GH_REPO}/releases/tag/${RELEASE_TAG}"
