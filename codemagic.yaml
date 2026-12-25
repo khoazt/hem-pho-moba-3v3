@@ -1,144 +1,82 @@
 workflows:
-  ios-capacitor-unsigned:
-    name: iOS Capacitor Unsigned IPA
-    max_build_duration: 45
+  ios-unsigned-workflow:
+    name: Build Unsigned iOS IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
     environment:
       groups:
         - github_release
       vars:
-        BUNDLE_ID: vn.hempho.moba3v3
-        APP_NAME: hem-pho-moba-3v3
-        RELEASE_TAG: ipa-latest
-        GH_REPO: khoazt/hem-pho-moba-3v3
-        ASSET_NAME: hem-pho-moba-3v3-unsigned.ipa
+        BUNDLE_ID: "vn.hempho.moba3v3"
       node: 20
       xcode: latest
+      cocoapods: default
     scripts:
-      - name: Install dependencies
+      - name: Install dependencies & sync Capacitor
         script: |
-          set -euo pipefail
-          test -f www/index.html
-
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install
-          fi
-
-          if [ ! -d "ios" ]; then
-            npx cap add ios
-          fi
-
-          if [ -f capacitor.config.json ]; then
-            node -e 'const fs=require("fs");const p="capacitor.config.json";const c=JSON.parse(fs.readFileSync(p,"utf8"));c.appId=process.env.BUNDLE_ID;c.appName=process.env.APP_NAME;c.webDir="www";fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");'
-          fi
-
+          npm install
+          npx cap add ios || true
           npx cap sync ios
 
-      - name: Configure iOS Podfile & deployment target
+      - name: Fix Podfile iOS Deployment Target
         script: |
-          set -euo pipefail
           cd ios/App
-          if [ -f Podfile ]; then
-            sed -i.bak "s/platform :ios, '[0-9.]*'/platform :ios, '15.0'/g" Podfile || true
-          fi
-          pod install --repo-update
+          sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" Podfile
+          pod install
 
-      - name: Build unsigned IPA
+      - name: Build & Archive Unsigned App
         script: |
-          set -euo pipefail
-          : "${BUNDLE_ID:?Missing BUNDLE_ID}"
-          rm -rf build
-          mkdir -p build/ipa/Payload
-
-          xcodebuild \
-            -workspace ios/App/App.xcworkspace \
+          cd ios/App
+          xcodebuild -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build/DerivedData \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
+            -archivePath $CM_BUILD_DIR/App.xcarchive \
+            archive \
             CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=NO \
-            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-            PRODUCT_BUNDLE_IDENTIFIER="${BUNDLE_ID}" \
-            build
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID"
 
-          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1 || true)
-          echo "APP_PATH=${APP_PATH}"
-          test -n "${APP_PATH}" && test -d "${APP_PATH}"
-
-          cp -R "${APP_PATH}" "build/ipa/Payload/"
-          (cd build/ipa && zip -qry "../${ASSET_NAME}" Payload)
-
-          test -f "build/${ASSET_NAME}"
-          ls -lh "build/${ASSET_NAME}"
-
-      - name: Publish IPA to GitHub Release
+      - name: Package Standard Unsigned IPA
         script: |
-          set -euo pipefail
-          : "${GH_RELEASE_TOKEN:?Missing GH_RELEASE_TOKEN}"
+          mkdir -p $CM_BUILD_DIR/Payload
+          cp -r $CM_BUILD_DIR/App.xcarchive/Products/Applications/*.app $CM_BUILD_DIR/Payload/
+          
+          # Đảm bảo xóa chữ ký cũ/rác (nếu có) để ESign ký đè sạch sẽ
+          find $CM_BUILD_DIR/Payload -name "_CodeSignature" -exec rm -rf {} +
+          
+          cd $CM_BUILD_DIR
+          zip -qry hem-pho-moba-3v3-unsigned.ipa Payload
 
-          IPA_PATH="build/${ASSET_NAME}"
-          if [ ! -f "${IPA_PATH}" ]; then
-            IPA_PATH=$(find . -maxdepth 5 -name "*.ipa" | head -n 1 || true)
+      - name: Upload IPA to GitHub Release
+        script: |
+          TAG="ipa-latest"
+          REPO="khoazt/hem-pho-moba-3v3"
+          IPA_FILE="$CM_BUILD_DIR/hem-pho-moba-3v3-unsigned.ipa"
+          
+          # Tạo release nếu chưa có
+          curl -s -X POST -H "Authorization: token $GH_RELEASE_TOKEN" \
+            -H "Accept: application/vnd.github.v3+json" \
+            "https://api.github.com/repos/$REPO/releases" \
+            -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"prerelease\":true}" || true
+
+          # Lấy Release ID
+          RELEASE_ID=$(curl -s -H "Authorization: token $GH_RELEASE_TOKEN" \
+            "https://api.github.com/repos/$REPO/releases/tags/$TAG" | jq -r '.id')
+
+          # Xóa asset trùng tên cũ nếu tồn tại
+          ASSET_ID=$(curl -s -H "Authorization: token $GH_RELEASE_TOKEN" \
+            "https://api.github.com/repos/$REPO/releases/$RELEASE_ID/assets" | jq -r '.[] | select(.name=="hem-pho-moba-3v3-unsigned.ipa") | .id')
+          if [ "$ASSET_ID" != "" ] && [ "$ASSET_ID" != "null" ]; then
+            curl -s -X DELETE -H "Authorization: token $GH_RELEASE_TOKEN" \
+              "https://api.github.com/repos/$REPO/releases/assets/$ASSET_ID"
           fi
-          echo "IPA_PATH=${IPA_PATH}"
-          test -n "${IPA_PATH}" && test -f "${IPA_PATH}"
 
-          API="https://api.github.com/repos/${GH_REPO}"
-          AUTH="Authorization: Bearer ${GH_RELEASE_TOKEN}"
-          HDR=(-H "${AUTH}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
-
-          rm -f /tmp/rel.json /tmp/assets.json /tmp/upload.json /tmp/del.json
-          GET_CODE=$(curl -sS -o /tmp/rel.json -w "%{http_code}" "${HDR[@]}" "${API}/releases/tags/${RELEASE_TAG}")
-          echo "GET release HTTP: ${GET_CODE}"
-
-          if [ "${GET_CODE}" = "404" ]; then
-            POST_CODE=$(curl -sS -o /tmp/rel.json -w "%{http_code}" -X POST "${HDR[@]}" \
-              -H "Content-Type: application/json" \
-              -d "{\"tag_name\":\"${RELEASE_TAG}\",\"name\":\"${APP_NAME} (${RELEASE_TAG})\",\"body\":\"Unsigned Capacitor iOS build for sideloading.\",\"draft\":false,\"prerelease\":true}" \
-              "${API}/releases")
-            echo "POST release HTTP: ${POST_CODE}"
-            if [ "${POST_CODE}" != "201" ]; then cat /tmp/rel.json; exit 1; fi
-          elif [ "${GET_CODE}" != "200" ]; then
-            cat /tmp/rel.json; exit 1
-          fi
-
-          REL_ID=$(grep -o '"id":[[:space:]]*[0-9]*' /tmp/rel.json | head -n 1 | grep -o '[0-9]*' || true)
-          UPLOAD_BASE=$(grep -o '"upload_url":[[:space:]]*"[^"]*' /tmp/rel.json | head -n 1 | sed 's/.*"\([^"]*\)/\1/' | sed 's/{.*//' || true)
-          echo "REL_ID=${REL_ID}"
-          test -n "${REL_ID}" && test -n "${UPLOAD_BASE}"
-
-          ASSETS_CODE=$(curl -sS -o /tmp/assets.json -w "%{http_code}" "${HDR[@]}" "${API}/releases/${REL_ID}/assets")
-          echo "GET assets HTTP: ${ASSETS_CODE}"
-
-          UPLOAD_NAME="${ASSET_NAME}"
-          UPLOAD_CODE=$(curl -sS -o /tmp/upload.json -w "%{http_code}" -X POST \
-            -H "${AUTH}" \
+          # Upload file IPA mới
+          curl -s -X POST -H "Authorization: token $GH_RELEASE_TOKEN" \
             -H "Content-Type: application/octet-stream" \
-            --data-binary @"${IPA_PATH}" \
-            "${UPLOAD_BASE}?name=${UPLOAD_NAME}")
-          echo "UPLOAD asset HTTP: ${UPLOAD_CODE}"
-
-          if [ "${UPLOAD_CODE}" = "422" ]; then
-            UPLOAD_NAME="hem-pho-moba-3v3-unsigned-build${CM_BUILD_ID:-$(date +%s)}.ipa"
-            echo "Fallback upload as ${UPLOAD_NAME}"
-            UPLOAD_CODE=$(curl -sS -o /tmp/upload.json -w "%{http_code}" -X POST \
-              -H "${AUTH}" \
-              -H "Content-Type: application/octet-stream" \
-              --data-binary @"${IPA_PATH}" \
-              "${UPLOAD_BASE}?name=${UPLOAD_NAME}")
-            echo "FALLBACK UPLOAD HTTP: ${UPLOAD_CODE}"
-          fi
-
-          if [ "${UPLOAD_CODE}" != "201" ] && [ "${UPLOAD_CODE}" != "200" ]; then
-            cat /tmp/upload.json; exit 1
-          fi
-
-          echo "Published ${UPLOAD_NAME} to https://github.com/${GH_REPO}/releases/tag/${RELEASE_TAG}"
+            --data-binary @"$IPA_FILE" \
+            "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=hem-pho-moba-3v3-unsigned.ipa"
     artifacts:
-      - build/*.ipa
+      - $CM_BUILD_DIR/hem-pho-moba-3v3-unsigned.ipa
