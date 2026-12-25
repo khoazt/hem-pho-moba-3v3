@@ -14,69 +14,88 @@ workflows:
     scripts:
       - name: Install dependencies & sync Capacitor
         script: |
-          npm install
+          set -e
+          npm ci || npm install
           npx cap add ios || true
           npx cap sync ios
 
       - name: Fix Podfile iOS Deployment Target
         script: |
+          set -e
           cd ios/App
           sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" Podfile
-          pod install
+          sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" Podfile
+          pod install --repo-update
 
-      - name: Build & Archive Unsigned App
+      - name: Build Unsigned App (no archive code-sign)
         script: |
+          set -e
           cd ios/App
-          xcodebuild -workspace App.xcworkspace \
+          xcodebuild \
+            -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
-            -archivePath $CM_BUILD_DIR/App.xcarchive \
-            archive \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID"
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            build
 
       - name: Package Standard Unsigned IPA
         script: |
-          mkdir -p $CM_BUILD_DIR/Payload
-          cp -r $CM_BUILD_DIR/App.xcarchive/Products/Applications/*.app $CM_BUILD_DIR/Payload/
-          
-          # Đảm bảo xóa chữ ký cũ/rác (nếu có) để ESign ký đè sạch sẽ
-          find $CM_BUILD_DIR/Payload -name "_CodeSignature" -exec rm -rf {} +
-          
-          cd $CM_BUILD_DIR
-          zip -qry hem-pho-moba-3v3-unsigned.ipa Payload
+          set -e
+          rm -rf "$CM_BUILD_DIR/Payload" "$CM_BUILD_DIR/hem-pho-moba-3v3-unsigned.ipa"
+          mkdir -p "$CM_BUILD_DIR/Payload"
+          APP_PATH=$(find "$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "$APP_PATH"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/Payload/"
+          find "$CM_BUILD_DIR/Payload" -name "_CodeSignature" -exec rm -rf {} +
+          (cd "$CM_BUILD_DIR" && zip -qry hem-pho-moba-3v3-unsigned.ipa Payload)
 
       - name: Upload IPA to GitHub Release
         script: |
+          set -e
           TAG="ipa-latest"
           REPO="khoazt/hem-pho-moba-3v3"
           IPA_FILE="$CM_BUILD_DIR/hem-pho-moba-3v3-unsigned.ipa"
-          
-          # Tạo release nếu chưa có
-          curl -s -X POST -H "Authorization: token $GH_RELEASE_TOKEN" \
-            -H "Accept: application/vnd.github.v3+json" \
+          test -f "$IPA_FILE"
+
+          # Tao release neu chua co
+          curl -s -X POST \
+            -H "Authorization: Bearer $GH_RELEASE_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$REPO/releases" \
-            -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"prerelease\":true}" || true
+            -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"prerelease\":true}" >/dev/null || true
 
-          # Lấy Release ID
-          RELEASE_ID=$(curl -s -H "Authorization: token $GH_RELEASE_TOKEN" \
-            "https://api.github.com/repos/$REPO/releases/tags/$TAG" | jq -r '.id')
+          # Lay Release ID
+          RELEASE_JSON=$(curl -s \
+            -H "Authorization: Bearer $GH_RELEASE_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/releases/tags/$TAG")
+          RELEASE_ID=$(echo "$RELEASE_JSON" | jq -r '.id')
+          test -n "$RELEASE_ID" && test "$RELEASE_ID" != "null"
 
-          # Xóa asset trùng tên cũ nếu tồn tại
-          ASSET_ID=$(curl -s -H "Authorization: token $GH_RELEASE_TOKEN" \
-            "https://api.github.com/repos/$REPO/releases/$RELEASE_ID/assets" | jq -r '.[] | select(.name=="hem-pho-moba-3v3-unsigned.ipa") | .id')
-          if [ "$ASSET_ID" != "" ] && [ "$ASSET_ID" != "null" ]; then
-            curl -s -X DELETE -H "Authorization: token $GH_RELEASE_TOKEN" \
-              "https://api.github.com/repos/$REPO/releases/assets/$ASSET_ID"
+          # Xoa asset trung ten cu neu ton tai
+          ASSETS_JSON=$(curl -s \
+            -H "Authorization: Bearer $GH_RELEASE_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/releases/$RELEASE_ID/assets")
+          ASSET_ID=$(echo "$ASSETS_JSON" | jq -r '.[] | select(.name=="hem-pho-moba-3v3-unsigned.ipa") | .id' | head -n 1)
+          if [ -n "$ASSET_ID" ] && [ "$ASSET_ID" != "null" ]; then
+            curl -s -X DELETE \
+              -H "Authorization: Bearer $GH_RELEASE_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/releases/assets/$ASSET_ID" >/dev/null
           fi
 
-          # Upload file IPA mới
-          curl -s -X POST -H "Authorization: token $GH_RELEASE_TOKEN" \
+          # Upload file IPA moi
+          curl -s -X POST \
+            -H "Authorization: Bearer $GH_RELEASE_TOKEN" \
             -H "Content-Type: application/octet-stream" \
             --data-binary @"$IPA_FILE" \
-            "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=hem-pho-moba-3v3-unsigned.ipa"
+            "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=hem-pho-moba-3v3-unsigned.ipa" >/dev/null
     artifacts:
       - $CM_BUILD_DIR/hem-pho-moba-3v3-unsigned.ipa
