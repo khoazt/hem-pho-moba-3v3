@@ -22,20 +22,34 @@ workflows:
           npx cap add ios || true
           npx cap sync ios
 
-      - name: Fix Podfile & build unsigned app
+      - name: Fix Podfile & Pods deployment target
         script: |
           set -euo pipefail
           cd ios/App
           sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" Podfile
           sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" Podfile
-          pod install --repo-update
 
+          # Ep moi target trong Pods ve iOS 15.0 sau pod install
+          pod install --repo-update
+          ruby -e '
+            Dir.glob("Pods/*.xcodeproj/project.pbxproj").each do |p|
+              txt = File.read(p)
+              txt.gsub!(/IPHONEOS_DEPLOYMENT_TARGET = (1[0-4]\.[0-9]+|[1-9]\.[0-9]+);/, "IPHONEOS_DEPLOYMENT_TARGET = 15.0;")
+              File.write(p, txt)
+            end
+          '
+
+      - name: Build Unsigned App
+        script: |
+          set -euo pipefail
+          cd ios/App
           xcodebuild \
             -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
