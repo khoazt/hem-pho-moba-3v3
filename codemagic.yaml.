@@ -22,22 +22,47 @@ workflows:
           npx cap add ios || true
           npx cap sync ios
 
-      - name: Fix Podfile & Pods deployment target
+      - name: Fix Podfile & force iOS 15.0 across Pods
         script: |
           set -euo pipefail
           cd ios/App
-          sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" Podfile
-          sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" Podfile
 
-          # Ep moi target trong Pods ve iOS 15.0 sau pod install
-          pod install --repo-update
+          # Ep platform :ios trong Podfile ve 15.0
           ruby -e '
-            Dir.glob("Pods/*.xcodeproj/project.pbxproj").each do |p|
-              txt = File.read(p)
-              txt.gsub!(/IPHONEOS_DEPLOYMENT_TARGET = (1[0-4]\.[0-9]+|[1-9]\.[0-9]+);/, "IPHONEOS_DEPLOYMENT_TARGET = 15.0;")
-              File.write(p, txt)
+            podfile = File.read("Podfile")
+            podfile.gsub!(/platform :ios,\s*[\x27"][0-9.]+\x27"/, "platform :ios, \x2715.0\x27")
+            if podfile !~ /post_install do \|installer\|/
+              podfile << <<~RUBY
+
+                post_install do |installer|
+                  installer.pods_project.targets.each do |target|
+                    target.build_configurations.each do |config|
+                      config.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] = "15.0"
+                    end
+                  end
+                end
+              RUBY
             end
+            File.write("Podfile", podfile)
           '
+
+          pod install --repo-update
+
+          # Ep moi IPHONEOS_DEPLOYMENT_TARGET < 15.0 trong project.pbxproj & xcconfig
+          python3 - <<'PY'
+          import glob, re
+          patterns = glob.glob("Pods/**/*.pbxproj", recursive=True) + glob.glob("Pods/**/*.xcconfig", recursive=True) + glob.glob("App.xcodeproj/project.pbxproj")
+          for path in patterns:
+              try:
+                  with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                      src = f.read()
+                  dst = re.sub(r'(IPHONEOS_DEPLOYMENT_TARGET\s*=?\s*["\']?)(?:[1-9]|1[0-4])(?:\.[0-9]+)?(["\']?)', r'\g<1>15.0\g<2>', src)
+                  if dst != src:
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(dst)
+              except Exception:
+                  pass
+          PY
 
       - name: Build Unsigned App
         script: |
