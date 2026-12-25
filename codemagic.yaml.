@@ -1,0 +1,105 @@
+workflows:
+  ios-unsigned-workflow:
+    name: Build Unsigned iOS IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - github_release
+      vars:
+        BUNDLE_ID: "vn.hempho.moba3v3"
+        IPA_NAME: "hem-pho-moba-3v3-unsigned.ipa"
+        RELEASE_TAG: "ipa-latest"
+        REPO_SLUG: "khoazt/hem-pho-moba-3v3"
+      node: 20
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install dependencies & sync Capacitor
+        script: |
+          set -euo pipefail
+          npm ci || npm install
+          npx cap add ios || true
+          npx cap sync ios
+
+      - name: Fix Podfile & build unsigned app
+        script: |
+          set -euo pipefail
+          cd ios/App
+          sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" Podfile
+          sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" Podfile
+          pod install --repo-update
+
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            build
+
+      - name: Package standard unsigned IPA
+        script: |
+          set -euo pipefail
+          APP_DIR="$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos"
+          APP_PATH="$APP_DIR/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" | head -n 1)
+          fi
+          test -d "$APP_PATH"
+
+          rm -rf "$CM_BUILD_DIR/Payload" "$CM_BUILD_DIR/$IPA_NAME"
+          mkdir -p "$CM_BUILD_DIR/Payload"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/Payload/"
+          find "$CM_BUILD_DIR/Payload" -name "_CodeSignature" -exec rm -rf {} +
+          find "$CM_BUILD_DIR/Payload" -name "embedded.mobileprovision" -exec rm -f {} +
+          (cd "$CM_BUILD_DIR" && zip -qry "$IPA_NAME" Payload)
+          ls -lh "$CM_BUILD_DIR/$IPA_NAME"
+
+      - name: Upload IPA to GitHub Release
+        script: |
+          set -euo pipefail
+          IPA_FILE="$CM_BUILD_DIR/$IPA_NAME"
+          test -f "$IPA_FILE"
+          : "${GH_RELEASE_TOKEN:?Missing GH_RELEASE_TOKEN}"
+
+          AUTH_HEADER="Authorization: Bearer $GH_RELEASE_TOKEN"
+          API_ACCEPT="Accept: application/vnd.github+json"
+
+          RELEASE_JSON=$(curl -fsSL -H "$AUTH_HEADER" -H "$API_ACCEPT" \
+            "https://api.github.com/repos/$REPO_SLUG/releases/tags/$RELEASE_TAG" || true)
+          RELEASE_ID=$(echo "$RELEASE_JSON" | jq -r '.id // empty')
+
+          if [ -z "$RELEASE_ID" ]; then
+            RELEASE_JSON=$(curl -fsSL -X POST -H "$AUTH_HEADER" -H "$API_ACCEPT" \
+              "https://api.github.com/repos/$REPO_SLUG/releases" \
+              -d "{\"tag_name\":\"$RELEASE_TAG\",\"name\":\"$RELEASE_TAG\",\"prerelease\":true}")
+            RELEASE_ID=$(echo "$RELEASE_JSON" | jq -r '.id')
+          fi
+
+          ASSETS_JSON=$(curl -fsSL -H "$AUTH_HEADER" -H "$API_ACCEPT" \
+            "https://api.github.com/repos/$REPO_SLUG/releases/$RELEASE_ID/assets")
+
+          while IFS= read -r ASSET_ID; do
+            if [ -n "$ASSET_ID" ] && [ "$ASSET_ID" != "null" ]; then
+              curl -fsSL -X DELETE -H "$AUTH_HEADER" -H "$API_ACCEPT" \
+                "https://api.github.com/repos/$REPO_SLUG/releases/assets/$ASSET_ID" >/dev/null
+            fi
+          done < <(echo "$ASSETS_JSON" | jq -r --arg name "$IPA_NAME" '.[] | select(.name==$name) | .id')
+
+          UPLOAD_URL=$(curl -fsSL -H "$AUTH_HEADER" -H "$API_ACCEPT" \
+            "https://api.github.com/repos/$REPO_SLUG/releases/$RELEASE_ID" \
+            | jq -r '.upload_url' | sed 's/{?name,label}//')
+
+          curl -fsSL -X POST -H "$AUTH_HEADER" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @"$IPA_FILE" \
+            "${UPLOAD_URL}?name=${IPA_NAME}" >/dev/null
+          echo "Uploaded $IPA_NAME to $REPO_SLUG@$RELEASE_TAG"
+    artifacts:
+      - $CM_BUILD_DIR/hem-pho-moba-3v3-unsigned.ipa
